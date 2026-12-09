@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const initial = { best:{}, medals:{}, cards:{}, errors:{}, custom:{}, xp:0, days:[], repair:'', seen:{}, assisted:{}, pinyin:true, traditional:false, endpoint:'', access:'', reports:[] };
+const initial = { best:{}, medals:{}, cards:{}, errors:{}, custom:{}, xp:0, days:[], repair:'', seen:{}, assisted:{}, drafts:{}, pinyin:true, sounds:true, traditional:false, endpoint:'', access:'', reports:[] };
 let saved;
 try { saved = JSON.parse(localStorage.getItem('hanzi-garden-v1')); } catch {}
 let state = { ...initial, ...saved };
@@ -12,6 +12,7 @@ if (!saved?.seen) {
 }
 let page = 'learn', quiz, selected, feedback, result, traceWriter, timer, toastTimer;
 let chapterIndex, pickedAnswer, routeObserver, study;
+let draftAnswer = '';
 let storyIndex = 0, scenarioIndex = 0, scenarioAnswer = '', flashIndex = 0, revealed = false;
 let toneAnswer = '', toneIndex = 0, writingIndex = 0, conversation = [], busy = false, voiceMode = false, voiceTalking = false;
 const writing = [...'你好我是人大小山水火木日月中天口女学习谢馬马'];
@@ -32,6 +33,38 @@ const spoken = (value, slow = false) => iconButton(slow ? 'Slow audio' : 'Play a
 const percent = n => Math.min(100, Math.max(0, n));
 const progress = n => `<div class="progress" role="progressbar" aria-valuenow="${percent(n)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percent(n)}%"></span></div>`;
 const save = () => localStorage.setItem('hanzi-garden-v1', JSON.stringify(state));
+const recentDraft = () => Object.values(state.drafts).sort((a,b)=>b.updated-a.updated)[0];
+function checkpointLesson() {
+  if (page==='study' && study.mode==='lesson') {
+    state.drafts[study.unit.id] = {study,unitId:study.unit.id,updated:Date.now()};
+  } else if (page==='quiz' && quiz.mode==='lesson') {
+    state.drafts[quiz.unit.id] = {quiz,feedback,pickedAnswer,draftAnswer,unitId:quiz.unit.id,updated:Date.now()};
+  }
+  save();
+}
+function resumeLesson(draft) {
+  if (draft.study) {
+    study = draft.study;
+    go('study');
+    $('study-title').focus({preventScroll:true});
+  } else {
+    quiz = draft.quiz;
+    feedback = draft.feedback;
+    pickedAnswer = draft.pickedAnswer;
+    draftAnswer = draft.draftAnswer || '';
+    for (const q of quiz.questions) {
+      if (['match','use'].includes(q.type)) q.options = q.choices.map(word=>zh(word.zh));
+    }
+    const current = quiz.questions[quiz.index];
+    if (feedback && pickedAnswer !== undefined && ['match','use'].includes(current.type)) {
+      feedback.value = current.options[pickedAnswer];
+    }
+    page = 'quiz';
+    window.scrollTo(0,0);
+    render();
+    $(feedback?'feedback-title':'question-title').focus({preventScroll:true});
+  }
+}
 const toast = message => {
   clearTimeout(toastTimer);
   $('toast').textContent = message;
@@ -50,6 +83,7 @@ const known = id => allCards()[id];
 const due = () => Object.keys(state.cards).filter(id => known(id) && state.cards[id].due <= today()).sort((a,b) => (state.errors[b]?.count || 0) - (state.errors[a]?.count || 0));
 const unitNext = () => course.slice(state.placement || 0).find(unit => (state.best[unit.id] || 0) < 75) || course.at(-1);
 const hasStudied = word => Boolean(state.seen[word.id] || state.custom[word.id]);
+const dailyReview = () => due().map(known).filter(hasStudied);
 const phraseNote = word => unitTeaching[course[Number(word.id.split(':')[0])]?.title]?.notes[Number(word.id.split(':')[1])];
 const grade = score => score >= 95 ? 'A+' : score >= 85 ? 'A' : score >= 75 ? 'B' : score >= 65 ? 'C' : 'Needs review';
 const navItems = [['learn','school','Learn'],['practice','timer','Practice'],['library','auto_stories','Library'],['rebecca','record_voice_over','Rebecca'],['progress','monitoring','Progress']];
@@ -101,12 +135,12 @@ function unitStop(unit, current, index) {
   const mastered = best >= 75;
   const medal = state.medals[unit.id];
   const marker = [...unit.words[0].zh][0];
-  const status = medal ? 'Legendary' : mastered ? 'Mastered' : active ? 'Up next' : 'Available';
+  const status = state.drafts[unit.id] ? 'In progress' : medal ? 'Legendary' : mastered ? 'Mastered' : active ? 'Up next' : 'Available';
   return `<li class="path-stop ${active ? 'current' : ''} ${mastered ? 'mastered' : ''}" style="--stop-x:${routePositions[index % routePositions.length]}%;--stop-order:${Math.min(index,5)}">
     <button class="unit" data-action="path-unit" data-value="${unit.id}" aria-haspopup="dialog" ${active ? 'aria-current="step"' : ''}>
       <span class="path-token" aria-hidden="true">${mastered ? icon(medal?'trophy':'check',true) : `<span lang="zh">${esc(zh(marker))}</span>`}</span>
       <span class="unit-label"><strong>${esc(unit.title)}</strong>
-      ${active || mastered ? `<small>${status}</small>` : '<span class="sr-only">Available</span>'}</span>
+      ${active || mastered || state.drafts[unit.id] ? `<small>${status}</small>` : '<span class="sr-only">Available</span>'}</span>
       <span class="sr-only">Unit ${unit.id+1}</span>
     </button>${index === 0 ? `<div class="route-guide" aria-hidden="true">${avatar(0,'scene')}</div>` : ''}</li>`;
 }
@@ -176,7 +210,7 @@ function previewUnit(value) {
       <p>${unit.words.length} key phrases${best !== undefined ? ' · Best '+best+'%' : ''}</p></div>
       <div class="preview-art">${avatar(1,'scene wave')}</div>
     </div>
-    <div class="path-preview-actions">${button('Study phrases','nav-unit',unit.id,'ghost')}${button(best>=75?'Replay lesson':'Start lesson','start',unit.id,'primary')}</div>
+    <div class="path-preview-actions">${button('Study phrases','nav-unit',unit.id,'ghost')}${button(state.drafts[unit.id]?'Resume lesson':best>=75?'Replay lesson':'Start lesson','start',unit.id,'primary')}</div>
   </div>`;
   if (typeof dialog.showModal === 'function') dialog.showModal();
   else go('unit',value);
@@ -189,11 +223,17 @@ screens.learn = () => {
   const mastered = units.filter(unit=>state.best[unit.id]>=75).length;
   const allMastered = course.every(unit=>state.best[unit.id]>=75);
   const isCurrentChapter = chapter === next.chapter && !allMastered;
+  const pending = recentDraft();
+  const dueCount = dailyReview().length;
   const chapterAction = allMastered ? button('Review phrases','nav','practice','light lead-btn') : isCurrentChapter ? button('Open unit','nav-unit',next.id,'light lead-btn') : button('Return to current unit','my-chapter','','light lead-btn');
   return `<section class="chapter-hero">
     <div class="chapter-copy"><p class="eyebrow">Chapter ${chapter+1} of ${chapters.length}</p><h1>${esc(chapters[chapter])}</h1><p>${isCurrentChapter ? 'Up next · '+esc(next.title) : mastered+' of '+units.length+' units mastered'}</p></div>
     ${chapterAction}
   </section>
+  ${pending ? `<section class="resume-lesson" aria-label="Lesson in progress"><span class="resume-icon">${icon('play_arrow',true)}</span>
+    <div><small>Lesson in progress</small><h2>${esc(course[pending.unitId].title)}</h2></div>
+    ${button('Resume','start',pending.unitId,'primary')}</section>` : ''}
+  ${dueCount ? `<button class="due-row" data-action="daily-review"><span>${icon('refresh',true)} Daily review</span><strong>${dueCount} due ${icon('chevron_right')}</strong></button>` : ''}
   <section class="chapter-map"><div class="map-heading"><div><h2>Lesson map</h2><p>${mastered}/${units.length} mastered</p></div><label class="chapter-select"><span class="sr-only">Select chapter</span><select id="chapter-picker">${chapters.map((name,i)=>`<option value="${i}" ${i===chapter?'selected':''}>${i+1}. ${esc(name)}</option>`).join('')}</select></label></div>
   <div id="path-field" class="path-field"><canvas id="path-track" aria-hidden="true"></canvas><ol class="path">${units.map((unit,index)=>unitStop(unit,allMastered ? null : next.id,index)).join('')}</ol></div>
   <dialog id="path-preview" class="path-preview" aria-labelledby="path-preview-title"></dialog></section>
@@ -202,14 +242,16 @@ screens.learn = () => {
 screens.unit = () => `<div class="unit-view">
   ${iconButton('Back to course','arrow_back','back-to-map','','plain back-btn')}
   <header class="subpage-title"><p class="eyebrow">Unit ${selected.id+1} · ${esc(chapters[selected.chapter])}</p><h1>${esc(selected.title)}</h1><p class="unit-goal">${esc(unitTeaching[selected.title].goal)}</p></header>
+  <ol class="unit-plan" aria-label="Lesson order"><li>${icon('menu_book')} Learn the phrases</li><li>${icon('headphones')} Listen and build</li><li>${icon('record_voice_over')} Use it in context</li></ol>
   <section class="grammar-note">${icon('menu_book')}<div><h3>Pattern to notice</h3><p>${esc(zh(selected.grammar))}</p></div></section>
   <section class="key-phrases"><h2>Key phrases</h2>${selected.words.map(word => `<div class="word"><div><span class="han">${annotated(word)}</span><small>${esc(word.en[0])}</small></div><div class="word-actions">${spoken(word.zh)}${spoken(word.zh,true)}${iconButton('Save card','bookmark','save-card',word.id,'plain')}</div></div>`).join('')}</section>
-  <div class="row unit-extras">${button('Legendary','legend',selected.id)}${button('Timed drill','timed',selected.id)}</div>
-  <div class="unit-dock">${button('Start lesson','start',selected.id,'primary')}</div></div>`;
+  <div class="row unit-extras">${button('Legendary','legend',selected.id)}${button('Timed drill','timed',selected.id)}${state.drafts[selected.id] ? button('Restart lesson','restart-lesson',selected.id,'plain small') : ''}</div>
+  <div class="unit-dock">${button(state.drafts[selected.id]?'Resume lesson':'Start lesson','start',selected.id,'primary')}</div></div>`;
 
 function teach(unit, mode) {
   study = {unit,mode,index:0};
   go('study');
+  checkpointLesson();
   $('study-title').focus({preventScroll:true});
 }
 screens.study = () => {
@@ -233,9 +275,13 @@ screens.study = () => {
 const tile = (name, title, detail, action, value='', tone='blue') => `<button class="tile ${tone}" data-action="${action}" data-value="${esc(value)}"><span class="tile-icon">${icon(name,true)}</span><span><strong>${esc(title)}</strong><small>${esc(detail)}</small></span>${icon('chevron_right')}</button>`;
 screens.practice = () => {
   const missed = Object.entries(state.errors).filter(([id, error]) => known(id) && hasStudied(known(id)) && error.count > 0).sort((a,b)=>b[1].count-a[1].count);
-  const recommendation = missed.length ? 'Start with '+known(missed[0][0]).en[0]+' and the phrases you miss most.' : 'Finish a lesson to see which phrases need more review.';
-  return `<header class="subpage-title"><h1>Practice</h1></header><section class="practice-lead"><div><h2>${missed.length?'Review your mistakes':'Your next lesson'}</h2><p>${esc(recommendation)}</p>${button(missed.length ? 'Review mistakes' : 'Open unit',missed.length ? 'review' : 'nav-unit', missed.length ? '' : unitNext().id,'primary')}</div>${avatar(2)}</section>
-  <section class="study-section"><h2>Review</h2><div class="tile-list">${tile('refresh','Mistakes',missed.length+' to revisit','review')}${tile('bookmark','Flashcards & Anki',due().length+' cards due','nav','flash','gold')}${tile('timer','Timed drill','90-second recall','timed',unitNext().id,'gold')}</div></section>
+  const pending = recentDraft();
+  const dueCount = dailyReview().length;
+  const recommendation = missed.length ? 'Start with '+known(missed[0][0]).en[0]+' and the phrases you miss most.' :
+    dueCount ? dueCount+' '+(dueCount===1?'phrase is':'phrases are')+' ready to review.' :
+    pending ? course[pending.unitId].title : 'Finish a lesson to see which phrases need more review.';
+  return `<header class="subpage-title"><h1>Practice</h1></header><section class="practice-lead"><div><h2>${missed.length?'Review your mistakes':dueCount?'Daily review':pending?'Continue your lesson':'Your next lesson'}</h2><p>${esc(recommendation)}</p>${missed.length ? button('Review mistakes','review','','primary') : dueCount ? button('Study due phrases','daily-review','','primary') : pending ? button('Resume lesson','start',pending.unitId,'primary') : button('Open unit','nav-unit',unitNext().id,'primary')}</div>${avatar(2)}</section>
+  <section class="study-section"><h2>Review</h2><div class="tile-list">${tile('refresh','Daily review',dueCount+' phrases due','daily-review','','mint')}${tile('refresh','Mistakes',missed.length+' to revisit','review')}${tile('bookmark','Flashcards & Anki',due().length+' cards due','nav','flash','gold')}${tile('timer','Timed drill','90-second recall','timed',unitNext().id,'gold')}</div></section>
   <section class="study-section"><h2>Skills</h2><div class="tile-list">${tile('headphones','Listening with captions','Hear and read phrases you’ve studied','listen','','mint')}
   ${tile('volume_up','Audio-only listening','Try phrases you’ve matched in guided listening','audio','','blue')}${tile('mic','Speaking','Check what your device hears','speaking','','mint')}${tile('graphic_eq','Tone lab','Distinguish the four tones','nav','tones','mint')}${tile('stylus','Handwriting','Practice stroke order','nav','writing','peach')}${tile('menu_book','Word match','Pair Mandarin and English','match','','peach')}</div></section>`;
 };
@@ -276,10 +322,9 @@ function schedule(id, quality) {
   const prior = state.cards[id] || {interval:0};
   const next = quality === 0 ? 0 : quality === 1 ? Math.max(1, prior.interval) : Math.max(2, Math.ceil(prior.interval*2.1));
   state.cards[id] = { interval:next, due:today(next) };
-  save();
 }
 function addCard(id) {
-  if (!state.cards[id]) schedule(id,0);
+  if (!state.cards[id]) { schedule(id,0); save(); }
   toast('Saved to flashcards.');
   nav();
 }
@@ -312,7 +357,7 @@ const english = text => normalize(String(text).toLowerCase().replace(/[’']/g,"
 })[word]));
 const matches = (user, answer) => normalize(user) === normalize(answer) || normalize(user) === normalize(variant(answer));
 function questionOptions(word, type, pool) {
-  const value = item => type === 'match' ? zh(item.zh) : item.en[0];
+  const value = item => ['match','use'].includes(type) ? zh(item.zh) : item.en[0];
   const choices = new Map([[value(word),word]]);
   for (const item of shuffle(pool)) {
     if (!choices.has(value(item))) choices.set(value(item),item);
@@ -320,13 +365,32 @@ function questionOptions(word, type, pool) {
   }
   return shuffle([...choices.values()]);
 }
-function createQuestion(word, type, pool) {
-  const choices = ['read','listen','match'].includes(type) ? questionOptions(word,type,pool) : [];
-  const options = choices.map(item=>type==='match' ? zh(item.zh) : item.en[0]);
-  return {word,type,options,choices,pool};
+function createQuestion(word, type, pool, situation) {
+  if (type==='build') {
+    const characters = [...word.zh];
+    const groups = readingGroups[word.id];
+    if (groups?.length > 1) {
+      const readings = word.py.split(/\s+/);
+      let offset = 0;
+      const tiles = groups.map((length,index)=>{
+        const part = {zh:characters.slice(offset,offset+length).join(''),py:readings[index],offset,length};
+        offset += length;
+        return part;
+      });
+      const original = [...tiles];
+      const shuffled = shuffle(tiles);
+      if (shuffled.every((part,i)=>part.zh===original[i].zh)) shuffled.push(shuffled.shift());
+      return {word,type,options:[],choices:[],pool,tiles:shuffled,assembled:[]};
+    }
+    type = 'match';
+  }
+  const choices = ['read','listen','match','use'].includes(type) ? questionOptions(word,type,pool) : [];
+  const options = choices.map(item=>['match','use'].includes(type) ? zh(item.zh) : item.en[0]);
+  return {word,type,options,choices,pool,situation};
 }
 function start(mode, unitId, taught = false) {
   const unit = course[unitId] || unitNext();
+  if (!taught && mode==='lesson' && state.drafts[unit.id]) { resumeLesson(state.drafts[unit.id]); return; }
   if (!taught && (mode==='lesson' || (['legend','timed'].includes(mode) && unit.words.some(word=>!hasStudied(word))))) {
     teach(unit,mode);
     return;
@@ -337,7 +401,10 @@ function start(mode, unitId, taught = false) {
     .sort((a,b)=>b[1].count-a[1].count).map(([id])=>known(id));
   const distinct = items => [...new Map(items.map(word=>[word.id,word])).values()];
   let items;
-  if (mode==='review') {
+  if (mode==='daily') {
+    items = dailyReview().slice(0,8);
+    if (!items.length) {toast('You’ve reviewed all phrases due today.');return;}
+  } else if (mode==='review') {
     items = distinct([...mistakes,...due().map(known).filter(hasStudied)]).slice(0,8);
     if (!items.length) {toast('Your mistake queue is clear.');return;}
   } else if (mode==='placement') {
@@ -347,31 +414,37 @@ function start(mode, unitId, taught = false) {
     if (!items.length) {toast('Complete a guided listening question before trying audio-only.');return;}
   } else if (['listen','speaking','match'].includes(mode)) {
     items = distinct([...mistakes,...shuffle(studied)]).slice(0,7);
-    if (!items.length) {teach(unit,'lesson');return;}
+    if (!items.length) {start('lesson',unit.id);return;}
   } else {
-    items = [...unit.words,...shuffle(unit.words)];
+    const practice = shuffle(unit.words);
+    const buildable = practice.findIndex(word=>readingGroups[word.id]?.length>1);
+    if (mode==='lesson' && buildable>0) [practice[0],practice[buildable]] = [practice[buildable],practice[0]];
+    items = [...unit.words,...practice];
   }
 
   const previous = mistakes.filter(word=>Number(word.id.split(':')[0])<unit.id).slice(0,2);
   const modes = {
     listen:['listen'],audio:['listen'],speaking:['speak'],match:['match'],timed:['recall','listen','read'],
-    legend:['recall','speak','translate'],review:['read','listen','recall'],placement:['translate'],
+    legend:['recall','speak','translate'],daily:['read','listen','recall'],review:['read','listen','recall'],placement:['translate'],
     lesson:unit.chapter===0
-      ? ['listen','listen','listen','match','read','recall']
-      : ['listen','listen','listen','match','recall','read'],
+      ? ['listen','listen','listen','build','read','recall']
+      : ['listen','listen','listen','build','recall','read'],
   };
   const types = modes[mode];
   const unitBased = ['lesson','legend','timed'].includes(mode);
   const pool = unitBased ? unit.words : distinct([...items,...studied]);
   const questions = items.map((word,i)=>createQuestion(word,types[i%types.length],pool));
   if (mode==='lesson') {
+    const situation = unitSituations[unit.title];
+    questions.push(createQuestion(unit.words[situation.index],'use',unit.words,situation));
     for (const word of previous) {
       const pastUnit = course[Number(word.id.split(':')[0])];
       questions.push(createQuestion(word,'listen',pastUnit.words.filter(hasStudied)));
     }
   }
-  quiz = {mode,unit,questions,index:0,correct:0,scored:0,expires:mode==='timed'?Date.now()+90000:0,responses:[],showCaption:mode!=='audio'};
-  page = 'quiz'; feedback = null; pickedAnswer = undefined;
+  quiz = {mode,unit,questions,index:0,correct:0,scored:0,expires:mode==='timed'?Date.now()+90000:0,responses:[],showCaption:mode!=='audio',firstPassCount:questions.length,misses:[],recovered:0};
+  page = 'quiz'; feedback = null; pickedAnswer = undefined; draftAnswer = '';
+  checkpointLesson();
   window.scrollTo(0,0); render();
   $('question-title').focus({preventScroll:true});
   if (quiz.expires) timer = setInterval(() => {
@@ -381,39 +454,58 @@ function start(mode, unitId, taught = false) {
     if (remaining === 0) complete();
   },250);
 }
-const questionLabels = {read:'Choose the English meaning',listen:'Listen and choose the meaning',match:'Match the English to Mandarin',recall:'Type Hanzi or pinyin',translate:'Translate into English',speak:'Say the Mandarin phrase'};
+const questionLabels = {read:'Choose the English meaning',listen:'Listen and choose the meaning',match:'Match the English to Mandarin',recall:'Type Hanzi or pinyin',translate:'Translate into English',speak:'Say the Mandarin phrase',use:'What would you say?',build:'Build the Mandarin phrase'};
 function stems(q) {
+  if (q.type==='use') {
+    const {title,instruction,prompt} = q.situation;
+    return `<section class="situation-prompt"><h2>${esc(title)}</h2><p>${esc(instruction)}</p>
+      <div class="situation-line"><div><span class="situation-hanzi">${annotated(prompt)}</span><small>${esc(prompt.en)}</small></div>${spoken(prompt.zh)}</div></section>`;
+  }
   if (q.type==='listen') {
     return `<div class="prompt listening listening-captioned">
       <div class="listening-text" id="listening-caption" ${!quiz.showCaption && !feedback ? 'hidden' : ''}>${annotated(q.word)}</div>
-      <div class="listening-controls">${spoken(q.word.zh)}${spoken(q.word.zh,true)}</div>
+      <div class="listening-controls">${button('Play audio','speak',q.word.zh,'audio-btn audio-normal')}${button('Play slowly','slow',q.word.zh,'audio-btn audio-slow')}</div>
       ${quiz.mode==='audio' && !feedback ? `<button type="button" class="btn ghost small" data-action="caption-toggle" aria-controls="listening-caption" aria-expanded="${quiz.showCaption}">${quiz.showCaption?'Hide caption':'Show caption'}</button>` : ''}</div>`;
   }
-  if (['recall','match','speak'].includes(q.type)) return `<div class="prompt phrase">${esc(q.word.en[0])}</div>`;
+  if (['recall','match','speak','build'].includes(q.type)) return `<div class="prompt phrase">${esc(q.word.en[0])}</div>`;
   const phrase = quiz.mode==='legend' || quiz.mode==='placement' ? `<span lang="zh">${esc(zh(q.word.zh))}</span>` : annotated(q.word);
   return `<div class="prompt character-prompt"><div class="phrase hanzi-prompt">${phrase}</div>${spoken(q.word.zh)}</div>`;
 }
 function questionChoices(q) {
-  const expected = q.type === 'match' ? zh(q.word.zh) : q.word.en[0];
+  const expected = ['match','use'].includes(q.type) ? zh(q.word.zh) : q.word.en[0];
   return `<div class="answer-list" role="group" aria-label="Answer choices">${q.options.map((choice,i)=>{
     const chosen = feedback ? feedback.value === choice : pickedAnswer === i;
     const right = feedback && choice === expected;
     const wrong = feedback && chosen && !right;
     return `<button type="button" class="answer ${chosen ? 'chosen' : ''} ${right ? 'right' : ''} ${wrong ? 'wrong' : ''}" data-action="choose" data-value="${i}" aria-pressed="${chosen}" ${feedback?'disabled':''}>
-      <span class="answer-letter">${right ? icon('check') : wrong ? icon('close') : 'ABCD'[i]}</span><span>${q.type==='match'?annotated(q.choices[i]):esc(choice)}</span></button>`;
+      <span class="answer-letter">${right ? icon('check') : wrong ? icon('close') : 'ABCD'[i]}</span><span>${['match','use'].includes(q.type)?annotated(q.choices[i]):esc(choice)}</span></button>`;
   }).join('')}</div>`;
+}
+function sentenceBuilder(q) {
+  const display = [...zh(q.word.zh)];
+  const tile = (part,index,remove) => `<button type="button" class="builder-tile" data-action="${remove?'remove-piece':'add-piece'}" data-value="${index}"
+    aria-label="${remove?'Remove':'Add'} ${esc(display.slice(part.offset,part.offset+part.length).join(''))}" ${feedback?'disabled':''}>${annotated({...part,display:display.slice(part.offset,part.offset+part.length).join('')})}</button>`;
+  const placed = q.assembled.map(index=>tile(q.tiles[index],index,true)).join('');
+  const remaining = q.tiles.map((part,index)=>q.assembled.includes(index)?'':tile(part,index,false)).join('');
+  return `<div class="builder" id="builder"><p class="builder-title">Your phrase</p>
+    <div class="builder-tray" aria-label="Your phrase">${placed || '<span class="muted">Tap the pieces in order.</span>'}</div>
+    <div class="builder-options" aria-label="Available pieces">${remaining}</div></div>`;
 }
 screens.quiz = () => {
   const q = quiz.questions[quiz.index];
-  const questionType = {read:'Reading',listen:'Listening',match:'Word match',recall:'Recall',translate:'Translation',speak:'Speaking'}[q.type];
+  const questionType = {read:'Reading',listen:'Listening',match:'Word match',recall:'Recall',translate:'Translation',speak:'Speaking',use:'In conversation',build:'Sentence building'}[q.type];
+  const retry = quiz.index>=quiz.firstPassCount;
+  const stageStart = retry ? quiz.firstPassCount : 0;
+  const stageCount = retry ? quiz.questions.length-stageStart : quiz.firstPassCount;
   const learning = ['lesson','placement','legend','timed'].includes(quiz.mode);
   const explanation = phraseNote(q.word);
   let input = '';
-  if (q.options.length) input = questionChoices(q);
+  if (q.type==='build') input = sentenceBuilder(q);
+  else if (q.options.length) input = questionChoices(q);
   else if (q.type === 'speak' && !feedback) input = `<div class="speaking-input">${iconButton('Start microphone','mic','speech-question','','primary')}<div><strong>Tap the microphone to speak</strong><small>We check the words your device recognizes.</small></div></div>`;
   else if (!feedback) {
     const recall = q.type==='recall';
-    input = `<form id="quiz-form"><label class="sr-only" for="quiz-input">Your answer</label><input id="quiz-input" class="entry answer-input" name="answer" placeholder="${recall?'Hanzi or pinyin':'Type your answer'}" required autocomplete="off" ${recall?'data-pinyin-input autocapitalize="none"':''}></form>
+    input = `<form id="quiz-form"><label class="sr-only" for="quiz-input">Your answer</label><input id="quiz-input" class="entry answer-input" name="answer" placeholder="${recall?'Hanzi or pinyin':'Type your answer'}" required autocomplete="off" value="${esc(draftAnswer)}" ${recall?'data-pinyin-input autocapitalize="none"':''}></form>
       ${recall ? pinyinKeyboard() : ''}${recall && quiz.mode!=='legend' ? button('Use word choices','word-choices','','plain small') : ''}`;
   }
   else if (!feedback.skipped) input = `<p class="submitted-answer">${icon(feedback.correct?'check':'close')}<span>${esc(feedback.value)}</span></p>`;
@@ -422,19 +514,21 @@ screens.quiz = () => {
     dock = `<div class="answer-feedback"><span class="feedback-icon">${icon(feedback.correct?'check':'flag',true)}</span><div>
       <h2 id="feedback-title" tabindex="-1">${feedback.skipped?'Answer revealed':feedback.correct?'Correct':'Keep practicing'}</h2>
       <p><b>${annotated(q.word)}</b> · ${esc(q.word.en[0])}</p>
-      ${!feedback.correct && explanation ? `<small>${esc(zh(explanation))}</small>` : ''}</div>${iconButton('Report this exercise','flag','report','','plain report-btn')}</div>${button('Continue','advance','','primary')}`;
+      ${(!feedback.correct || q.type==='use') && explanation ? `<small>${esc(zh(explanation))}</small>` : ''}</div>${iconButton('Report this exercise','flag','report','','plain report-btn')}</div>${button('Continue','advance','','primary')}`;
   } else if (q.type === 'speak') {
     dock = button('Skip microphone','skip','','ghost');
+  } else if (q.type==='build') {
+    dock = `<button type="button" id="check-choice" class="btn primary" data-action="check-built" ${q.assembled.length===q.tiles.length?'':'disabled'}>Check answer</button>`;
   } else if (q.options.length) {
-    dock = '<button type="button" id="check-choice" class="btn primary" data-action="check-choice" disabled>Check answer</button>';
+    dock = `<button type="button" id="check-choice" class="btn primary" data-action="check-choice" ${pickedAnswer===undefined?'disabled':''}>Check answer</button>`;
   } else {
     dock = '<button type="submit" form="quiz-form" class="btn primary">Check answer</button>';
   }
   return `<section class="quiz">
-    <header class="quiz-header">${iconButton('Exit lesson','close','nav',learning?'learn':'practice','plain')}${progress((quiz.index+(feedback?1:0))/quiz.questions.length*100)}
-      <span class="question-count">${quiz.index+1}<span> / </span>${quiz.questions.length}</span>
+    <header class="quiz-header">${iconButton('Exit lesson','close','nav',learning?'learn':'practice','plain')}${progress((quiz.index-stageStart+(feedback?1:0))/stageCount*100)}
+      <span class="question-count">${quiz.index-stageStart+1}<span> / </span>${stageCount}</span>
       ${quiz.expires ? '<strong id="countdown">'+Math.max(0,Math.ceil((quiz.expires-Date.now())/1000))+'s</strong>' : ''}</header>
-    <div class="quiz-body"><p class="eyebrow">${quiz.mode==='audio' ? 'Audio-only listening' : questionType}</p><h1 id="question-title" tabindex="-1">${questionLabels[q.type]}</h1>${stems(q)}${input}</div>
+    <div class="quiz-body"><p class="eyebrow">${retry ? 'Try it again · '+questionType : quiz.mode==='audio' ? 'Audio-only listening' : questionType}</p><h1 id="question-title" tabindex="-1">${questionLabels[q.type]}</h1>${stems(q)}${input}</div>
     <div class="quiz-dock ${feedback ? feedback.correct?'success':'retry' : ''}"><div class="dock-inner">${dock}</div></div></section>`;
 };
 function record(value, skipped = false) {
@@ -444,10 +538,18 @@ function record(value, skipped = false) {
     ? q.word.en.some(answer=>english(value)===english(answer))
     : matches(value,q.word.zh) || (q.type==='recall' && acceptsPinyin(value,q.word)));
   feedback = {value,correct,skipped};
-  quiz.responses.push(correct);
-  if (!skipped) {
-    quiz.scored++;
+  const retry = quiz.index>=quiz.firstPassCount;
+  if (!retry) {
+    quiz.responses.push(correct);
+    if (!skipped) quiz.scored++;
     if (correct) quiz.correct++;
+    if (!correct && !skipped && quiz.mode==='lesson') {
+      if (!quiz.misses.some(miss=>miss.word.id===q.word.id)) quiz.misses.push(q);
+    }
+  } else if (correct) {
+    quiz.recovered++;
+  }
+  if (!skipped) {
     if (correct && q.type==='listen' && quiz.mode!=='audio' && hasStudied(q.word)) state.assisted[q.word.id] = true;
     if (quiz.mode !== 'placement') {
       const previous = state.errors[q.word.id] || {count:0, modes:{}};
@@ -455,11 +557,42 @@ function record(value, skipped = false) {
       modes[q.type] = Math.max(0,(modes[q.type] || 0) + (correct ? -1 : 1));
       state.errors[q.word.id] = {count:Object.values(modes).reduce((a,b)=>a+b,0),modes};
       if (!correct || !state.cards[q.word.id]) schedule(q.word.id,correct ? 1 : 0);
-      save();
+      else if (['daily','review'].includes(quiz.mode) && state.cards[q.word.id].due<=today()) schedule(q.word.id,2);
     }
   }
+  checkpointLesson();
+  if (!skipped) playCue(correct?'correct':'retry');
   render();
   $('feedback-title')?.focus({preventScroll:true});
+}
+function movePiece(value, remove) {
+  const question = quiz.questions[quiz.index];
+  const index = Number(value);
+  if (feedback || question.type!=='build' || !question.tiles[index]) return;
+  const position = question.assembled.indexOf(index);
+  if (remove && position>=0) question.assembled.splice(position,1);
+  else if (!remove && position<0) question.assembled.push(index);
+  checkpointLesson();
+  $('builder').outerHTML = sentenceBuilder(question);
+  $('check-choice').disabled = question.assembled.length!==question.tiles.length;
+  const next = document.querySelector(`.builder button[data-action="${remove?'add-piece':'remove-piece'}"][data-value="${index}"]`);
+  next?.focus({preventScroll:true});
+}
+function advanceQuestion() {
+  const next = quiz.index+1;
+  if (next===quiz.firstPassCount && quiz.mode==='lesson' && quiz.misses.length) {
+    quiz.questions.push(...quiz.misses.slice(0,3).map(q=>createQuestion(q.word,q.type,q.pool,q.situation)));
+  }
+  if (next>=quiz.questions.length) { complete(); return; }
+  quiz.index = next;
+  quiz.showCaption = quiz.mode!=='audio';
+  feedback = null;
+  pickedAnswer = undefined;
+  draftAnswer = '';
+  checkpointLesson();
+  window.scrollTo(0,0);
+  render();
+  $('question-title').focus({preventScroll:true});
 }
 function complete() {
   clearInterval(timer);
@@ -468,7 +601,10 @@ function complete() {
   const attempts = data.mode === 'timed' ? data.questions.length : data.scored;
   const score = attempts ? Math.round(data.correct/attempts*100) : 0;
   const xp = attempts ? data.correct*4 : 0;
-  if (data.mode === 'lesson') state.best[data.unit.id] = Math.max(score,state.best[data.unit.id] || 0);
+  if (data.mode === 'lesson') {
+    state.best[data.unit.id] = Math.max(score,state.best[data.unit.id] || 0);
+    delete state.drafts[data.unit.id];
+  }
   if (data.mode === 'legend' && score >= 90 && data.scored === data.questions.length) state.medals[data.unit.id] = true;
   let placement;
   if (data.mode === 'placement') {
@@ -480,17 +616,47 @@ function complete() {
   if (xp) award(xp);
   else save();
   result = { data,score,xp,placement };
+  if (data.mode==='lesson') playCue('complete');
   go('result');
+  $('result-title').focus({preventScroll:true});
+}
+function nextAfterResult(completed) {
+  const next = unitNext();
+  return completed.score>=75 && next.id!==completed.data.unit.id ? next : null;
+}
+function continueResult(_value,control) {
+  if (page!=='result' || control.disabled) return;
+  const completed = result;
+  const next = nextAfterResult(completed);
+  const proceed = () => {
+    if (page!=='result' || result!==completed) return;
+    if (next) start('lesson',next.id);
+    else if (completed.score<75) go('unit',completed.data.unit.id);
+    else returnToPath();
+  };
+  playCue('continue');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { proceed(); return; }
+  control.disabled = true;
+  control.closest('.lesson-result').classList.add('leaving');
+  setTimeout(proceed,325);
 }
 screens.result = () => {
   const {data,score,xp,placement} = result;
-  const title = data.mode==='placement' ? 'Placement complete' : data.mode==='lesson' ? 'Lesson complete' : 'Practice complete';
+  const lesson = data.mode==='lesson';
+  const title = data.mode==='placement' ? 'Placement complete' : lesson ? 'Lesson complete' : 'Practice complete';
   const showUnit = ['lesson','legend','timed'].includes(data.mode);
+  const retries = data.questions.length-data.firstPassCount;
+  const next = lesson ? nextAfterResult(result) : null;
+  const destination = next ? 'Next: '+next.title : score<75 ? 'Review this unit' : 'Back to the course';
   return `<section class="lesson-result">
-    <div class="result-art">${icon(score>=75?'trophy':'star',true)}${score>=75 ? avatar(7,'scene celebrate') : avatar(3)}</div>
-    <h1>${title}</h1>${placement ? `<p>Start with ${esc(placement.title)} in ${esc(chapters[placement.chapter])}.</p>` : showUnit ? `<p>${esc(data.unit.title)}</p>` : ''}
-    <div class="result-stats"><div><strong>${score}%</strong><small>Accuracy</small></div><div><strong>${xp}</strong><small>XP earned</small></div><div><strong>${esc(grade(score))}</strong><small>Grade</small></div></div>
-    <div class="result-actions">${button('Course','resume-path','','primary')}${button('Practice hub','nav','practice','ghost')}</div></section>`;
+    <div class="result-art">${icon(score>=75?'trophy':'star',true)}${score>=75 ? avatar(7,'scene celebrate') : avatar(3)}
+      <span class="continue-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
+    <h1 id="result-title" tabindex="-1">${title}</h1>${placement ? `<p>Start with ${esc(placement.title)} in ${esc(chapters[placement.chapter])}.</p>` : showUnit ? `<p>${esc(data.unit.title)}</p>` : ''}
+    <div class="result-stats"><div><strong>${score}%</strong><small>${retries ? 'First-pass accuracy' : 'Accuracy'}</small></div><div><strong>${xp}</strong><small>XP earned</small></div><div><strong>${esc(grade(score))}</strong><small>Grade</small></div></div>
+    ${retries ? `<div class="retry-summary"><strong>${data.recovered} of ${retries} recovered</strong><p>${data.recovered===retries?'You got the missed phrases on the second try.':'Phrases that still need practice are in your mistake queue.'}</p></div>` : ''}
+    <div class="result-actions">${lesson ? button('Continue','continue-result','','primary') : button('Course','resume-path','','primary')}
+    ${button(lesson?'Course':'Practice hub',lesson?'resume-path':'nav',lesson?'':'practice','ghost')}</div>
+    ${lesson ? `<p class="continue-destination">${esc(destination)}</p>` : ''}</section>`;
 };
 screens.progress = () => {
   const completed = Object.values(state.best).filter(p=>p>=75).length;
@@ -503,7 +669,7 @@ screens.progress = () => {
   <ol class="streak-week">${week.map(day=>`<li><span>${dayLabel.format(new Date(day))}</span><span class="day-mark ${state.days.includes(day)?'done':''} ${day===today()?'today':''}" aria-label="${state.days.includes(day)?'Studied':'No activity'}">${state.days.includes(day)?icon('check'):'·'}</span></li>`).join('')}</ol>
   ${canRepair ? button('Repair yesterday','repair') : ''}</section>
   <section class="gradegrid"><div><strong>${completed}/${course.length}</strong>Mastered</div><div><strong>${average===null?'—':average+'%'}</strong>Average best</div><div><strong>${Object.keys(state.medals).length}</strong>Legendary</div></section>
-  <section class="study-section"><h2>Study preferences</h2><div class="preferences"><label>Show pinyin<input type="checkbox" id="pinyin" ${state.pinyin?'checked':''}></label><label>Traditional characters<input type="checkbox" id="traditional" ${state.traditional?'checked':''}></label></div></section>
+  <section class="study-section"><h2>Study preferences</h2><div class="preferences"><label>Show pinyin<input type="checkbox" id="pinyin" ${state.pinyin?'checked':''}></label><label>Traditional characters<input type="checkbox" id="traditional" ${state.traditional?'checked':''}></label><label>Sound effects<input type="checkbox" id="sounds" ${state.sounds?'checked':''}></label></div></section>
   <section class="study-section"><h2>Unit grades</h2>${Object.keys(state.best).length ? `<table class="table"><thead><tr><th>Unit</th><th>Best</th><th>Grade</th></tr></thead><tbody>${Object.entries(state.best).map(([id,score])=>`<tr><td>${esc(course[id].title)}</td><td>${score}%</td><td>${grade(score)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Complete a lesson to see its grade here.</p>'}</section>`;
 };
 screens.rebecca = () => {
@@ -613,11 +779,14 @@ const actions = {
   'nav-unit':value=>go('unit',value),
   'path-unit':previewUnit,
   'resume-path':()=>returnToPath(),
+  'continue-result':continueResult,
   'close-path-preview':()=>$('path-preview')?.close(),
   'nav-story':value=>go('story',value),
   'nav-scenario':value=>go('scenario',value),
-  start:value=>start('lesson',value), legend:value=>start('legend',value), timed:value=>start('timed',value),
-  placement:()=>start('placement'), review:()=>start('review'), listen:()=>start('listen'), audio:()=>start('audio'), speaking:()=>start('speaking'), match:()=>start('match'),
+  start:value=>start('lesson',value),
+  'restart-lesson':value=>{delete state.drafts[value]; start('lesson',value);},
+  legend:value=>start('legend',value), timed:value=>start('timed',value),
+  placement:()=>start('placement'), review:()=>start('review'), 'daily-review':()=>start('daily'), listen:()=>start('listen'), audio:()=>start('audio'), speaking:()=>start('speaking'), match:()=>start('match'),
   speak:value=>speak(value,false), slow:value=>speak(value,true),
   'caption-toggle':(_value,control)=>{
     quiz.showCaption = !quiz.showCaption;
@@ -631,17 +800,19 @@ const actions = {
   'word-choices':()=>{
     const q = quiz.questions[quiz.index];
     quiz.questions[quiz.index] = createQuestion(q.word,'match',q.pool);
+    draftAnswer = '';
+    checkpointLesson();
     render();
     $('question-title').focus({preventScroll:true});
   },
   'study-exit':()=>go('unit',study.unit.id),
-  'study-previous':()=>{study.index--;window.scrollTo(0,0);render();$('study-title').focus({preventScroll:true});},
+  'study-previous':()=>{study.index--;checkpointLesson();window.scrollTo(0,0);render();$('study-title').focus({preventScroll:true});},
   'study-next':()=>{
     const {unit,mode,index} = study;
     state.seen[unit.words[index].id] = true;
-    save();
     if (index===unit.words.length-1) {start(mode,unit.id,true);return;}
     study.index++;
+    checkpointLesson();
     window.scrollTo(0,0);
     render();
     $('study-title').focus({preventScroll:true});
@@ -651,6 +822,7 @@ const actions = {
   choose:value=>{
     if (feedback) return;
     pickedAnswer = Number(value);
+    checkpointLesson();
     document.querySelectorAll('.answer').forEach(answer=>{
       const chosen = answer.dataset.value===value;
       answer.classList.toggle('chosen', chosen);
@@ -658,11 +830,19 @@ const actions = {
     });
     $('check-choice').disabled = false;
   },
+  'add-piece':value=>movePiece(value,false),
+  'remove-piece':value=>movePiece(value,true),
+  'check-built':()=>{
+    const question = quiz.questions[quiz.index];
+    if (question.assembled.length===question.tiles.length) {
+      record(question.assembled.map(index=>question.tiles[index].zh).join(''));
+    }
+  },
   'check-choice':()=>{
     if (pickedAnswer !== undefined) record(quiz.questions[quiz.index].options[pickedAnswer]);
   },
   skip:()=>record('',true),
-  advance:()=>{ if (++quiz.index >= quiz.questions.length) { complete(); return; } feedback=null; pickedAnswer=undefined; quiz.showCaption=quiz.mode!=='audio'; window.scrollTo(0,0); render(); $('question-title').focus({preventScroll:true}); },
+  advance:advanceQuestion,
   'speech-question':()=>dictate('quiz'), dictate,
   'save-card':addCard,
   'story-card':value=>{
@@ -683,6 +863,7 @@ const actions = {
   rate:value=>{
     const list=flashList(), id=list[flashIndex%list.length];
     schedule(id,Number(value));
+    save();
     if (value==='0' || !due().length) flashIndex++;
     revealed=false; render();
   },
@@ -701,14 +882,24 @@ document.addEventListener('click', event => {
   const control = event.target.closest('[data-action]');
   if (control) actions[control.dataset.action]?.(control.dataset.value,control);
 });
-document.addEventListener('input', event=>{ if (event.target.hasAttribute('data-pinyin-input')) refreshCandidates(event.target); });
+document.addEventListener('input',event=>{
+  if (event.target.hasAttribute('data-pinyin-input')) refreshCandidates(event.target);
+  if (event.target.id==='quiz-input') {
+    draftAnswer = event.target.value;
+    if (quiz?.mode==='lesson') checkpointLesson();
+  }
+});
 document.addEventListener('change', event => {
   if (event.target.id==='chapter-picker') {
     chapterIndex = Number(event.target.value);
     render();
     $('chapter-picker').focus({preventScroll:true});
   }
-  if (['pinyin','traditional'].includes(event.target.id)) {state[event.target.id]=event.target.checked;save();}
+  if (['pinyin','traditional','sounds'].includes(event.target.id)) {
+    state[event.target.id]=event.target.checked;
+    save();
+    if (event.target.id==='sounds' && event.target.checked) playCue('correct');
+  }
 });
 document.addEventListener('submit', event => {
   event.preventDefault();

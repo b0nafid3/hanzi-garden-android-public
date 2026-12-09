@@ -58,3 +58,13 @@ Each unit opens with three taught phrases, with audio at two speeds, meaning, an
 Pinyin is shown above the matching Hanzi in course phrases and can be turned off under **Progress → Study preferences**. Mandarin recall, dialogues, and Rebecca chat include an on-screen pinyin keyboard with tone keys and course-based character suggestions. Recall accepts unmarked, tone-marked, or tone-number pinyin.
 
 Run `node --test tests/course.test.mjs` to check the teaching and pronunciation data for every unit.
+
+## Apply and review
+
+After guided listening, build a phrase from word tiles and choose a reply in an everyday situation. All 75 units end with a situation using phrases already taught in that unit. A short retry round pulls in missed phrases and reports recovery separately from first-pass accuracy.
+
+Lessons resume from a saved study or practice step, including typed answers and partially built phrases. **Daily review** picks phrases that are due and advances their review date when answered correctly.
+
+## Sound effects
+
+The original synthesized sound cues in `app/sounds.js` are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They play offline and can be turned off under **Progress → Study preferences**.

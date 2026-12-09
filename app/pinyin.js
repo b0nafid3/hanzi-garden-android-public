@@ -8,10 +8,10 @@ function acceptsPinyin(value, word) {
 }
 
 function annotated(word) {
-  const characters = [...zh(word.zh)];
+  const characters = [...(word.display || zh(word.zh))];
   if (!state.pinyin || !word.py) return `<span lang="zh">${esc(characters.join(''))}</span>`;
   const parts = word.py.split(/\s+/);
-  const sizes = readingGroups[word.id];
+  const sizes = word.groups || readingGroups[word.id];
   if (!sizes || sizes.length !== parts.length || sizes.reduce((a,b)=>a+b,0)!==characters.length) {
     return `<span class="hanzi-line"><span class="pinyin-line" lang="zh-Latn">${esc(word.py)}</span><span lang="zh">${esc(characters.join(''))}</span></span>`;
   }
