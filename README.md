@@ -68,3 +68,7 @@ Lessons resume from a saved study or practice step, including typed answers and 
 ## Sound effects
 
 The original synthesized sound cues in `app/sounds.js` are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They play offline and can be turned off under **Progress → Study preferences**.
+
+## License
+
+The original app code is available under the [MIT License](LICENSE). The sound effects are [CC0](https://creativecommons.org/publicdomain/zero/1.0/), and bundled third-party assets retain their licenses in [app/vendor-licenses](app/vendor-licenses).
