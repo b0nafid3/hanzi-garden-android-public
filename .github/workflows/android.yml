@@ -21,7 +21,14 @@ jobs:
         env:
           HANZI_BUILD_TOOLS: ${{ runner.temp }}/android-sdk/android-15
           HANZI_ANDROID_JAR: ${{ runner.temp }}/android-sdk/android-35/android.jar
-        run: ./android/build.sh
+          HANZI_DEBUG_KEYSTORE_B64: ${{ secrets.HANZI_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [[ -n "$HANZI_DEBUG_KEYSTORE_B64" ]]; then
+            umask 077
+            export HANZI_KEYSTORE="$RUNNER_TEMP/hanzi-garden-debug.keystore"
+            printf '%s' "$HANZI_DEBUG_KEYSTORE_B64" | base64 --decode > "$HANZI_KEYSTORE"
+          fi
+          ./android/build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: hanzi-garden-apk
