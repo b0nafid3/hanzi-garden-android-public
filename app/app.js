@@ -4,7 +4,7 @@ let saved;
 try { saved = JSON.parse(localStorage.getItem('hanzi-garden-v1')); } catch {}
 let state = { ...initial, ...saved };
 let page = 'learn', quiz, selected, feedback, result, traceWriter, timer, toastTimer;
-let chapterIndex, pickedAnswer;
+let chapterIndex, pickedAnswer, routeObserver;
 let storyIndex = 0, scenarioIndex = 0, scenarioAnswer = '', flashIndex = 0, revealed = false;
 let toneAnswer = '', toneIndex = 0, writingIndex = 0, conversation = [], busy = false, voiceMode = false, voiceTalking = false;
 const writing = [...'你好我是人大小山水火木日月中天口女学习谢馬马'];
@@ -86,18 +86,80 @@ function award(xp) {
   if (!state.days.includes(today())) state.days.push(today());
   save();
 }
-function unitRow(unit, current) {
+const routePositions = [69,57,34,27,44,68,73,57,34,28];
+function unitStop(unit, current, index) {
   const best = state.best[unit.id];
   const active = unit.id === current;
   const mastered = best >= 75;
   const medal = state.medals[unit.id];
-  const sample = unit.words[0];
-  return `<li class="path-stop ${active ? 'current' : ''} ${mastered ? 'mastered' : ''}">
-    <button class="unit" data-action="nav-unit" data-value="${unit.id}" ${active ? 'aria-current="step"' : ''}>
-      <span class="path-token" aria-hidden="true"><span lang="zh">${esc(zh([...sample.zh][0]))}</span>${mastered ? `<span class="path-check">${icon(medal ? 'trophy' : 'check',true)}</span>` : ''}</span>
-      <span class="unit-label"><small>Unit ${unit.id+1}${active ? ' · Up next' : ''}</small><strong>${esc(unit.title)}</strong><span lang="zh" class="sample">${esc(zh(sample.zh))}</span></span>
-      ${mastered ? `<span class="unit-grade">${esc(grade(best))}</span>` : icon(active?'arrow_forward':'chevron_right')}
-    </button></li>`;
+  const marker = [...unit.words[0].zh][0];
+  const status = medal ? 'Legendary' : mastered ? 'Mastered' : active ? 'Up next' : 'Available';
+  return `<li class="path-stop ${active ? 'current' : ''} ${mastered ? 'mastered' : ''}" style="--stop-x:${routePositions[index]}%;--stop-order:${Math.min(index,5)}">
+    <button class="unit" data-action="path-unit" data-value="${unit.id}" aria-haspopup="dialog" ${active ? 'aria-current="step"' : ''}>
+      <span class="path-token" aria-hidden="true">${mastered ? icon(medal?'trophy':'check',true) : `<span lang="zh">${esc(zh(marker))}</span>`}</span>
+      <span class="unit-label"><strong>${esc(unit.title)}</strong>
+      ${active || mastered ? `<small>${status}</small>` : '<span class="sr-only">Available</span>'}</span>
+      <span class="sr-only">Unit ${unit.id+1}</span>
+    </button>${index === 0 ? `<div class="route-guide" aria-hidden="true">${avatar(0,'scene')}</div>` : ''}</li>`;
+}
+
+function mountPath() {
+  const field = $('path-field');
+  const canvas = $('path-track');
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const stops = [...field.querySelectorAll('.path-stop')];
+  const draw = () => {
+    const bounds = field.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const scale = Math.min(devicePixelRatio || 1,2);
+    canvas.width = Math.ceil(bounds.width*scale);
+    canvas.height = Math.ceil(bounds.height*scale);
+    context.scale(scale,scale);
+    context.lineCap = 'round';
+    const points = stops.map(stop=>{
+      const rect = stop.querySelector('.path-token').getBoundingClientRect();
+      return {x:rect.left-bounds.left+rect.width/2,y:rect.top-bounds.top+rect.height/2,mastered:stop.classList.contains('mastered')};
+    });
+    points.slice(1).forEach((point,i)=>{
+      const from = points[i];
+      const bend = (point.y-from.y)*0.67;
+      context.beginPath();
+      context.moveTo(from.x,from.y);
+      context.bezierCurveTo(from.x,from.y+bend,point.x,point.y-bend,point.x,point.y);
+      context.setLineDash([]);
+      context.lineWidth = 12;
+      context.strokeStyle = from.mastered ? '#b6d9d4' : '#dce4f5';
+      context.stroke();
+      context.setLineDash([3,9]);
+      context.lineWidth = 3;
+      context.strokeStyle = from.mastered ? '#467c7a' : '#9eafd1';
+      context.stroke();
+    });
+  };
+  draw();
+  if (typeof ResizeObserver === 'function') {
+    routeObserver = new ResizeObserver(draw);
+    routeObserver.observe(field);
+  }
+}
+
+function previewUnit(value) {
+  const unit = course[value];
+  const dialog = $('path-preview');
+  if (!unit || !dialog || dialog.open) return;
+  const best = state.best[unit.id];
+  dialog.innerHTML = `<div class="path-preview-inner">
+    ${iconButton('Close unit preview','close','close-path-preview','','plain preview-close')}
+    <div class="path-preview-top">
+      <div><p class="eyebrow">Unit ${unit.id+1} · ${esc(chapters[unit.chapter])}</p><h2 id="path-preview-title">${esc(unit.title)}</h2>
+      <p>${unit.words.length} key phrases${best !== undefined ? ' · Best '+best+'%' : ''}</p></div>
+      <div class="preview-art">${avatar(1,'scene wave')}</div>
+    </div>
+    <div class="path-preview-actions">${button('Study phrases','nav-unit',unit.id,'ghost')}${button(best>=75?'Replay lesson':'Start lesson','start',unit.id,'primary')}</div>
+  </div>`;
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else go('unit',value);
 }
 const screens = {};
 screens.learn = () => {
@@ -109,11 +171,12 @@ screens.learn = () => {
   const isCurrentChapter = chapter === next.chapter && !allMastered;
   const chapterAction = allMastered ? button('Review phrases','nav','practice','light lead-btn') : isCurrentChapter ? button('Open unit','nav-unit',next.id,'light lead-btn') : button('Return to current unit','my-chapter','','light lead-btn');
   return `<section class="chapter-hero">
-    <div class="chapter-copy"><p class="eyebrow">Chapter ${chapter+1} of ${chapters.length}</p><h1>${esc(chapters[chapter])}</h1><p>${isCurrentChapter ? 'Up next · '+esc(next.title) : mastered+' of '+units.length+' units mastered'}</p>${chapterAction}</div>
-    <div class="chapter-art" aria-hidden="true"><span class="art-orbit"></span><span class="art-spark"></span><span class="art-tile" lang="zh">${esc(zh('你好'))}</span>${avatar(5)}</div>
+    <div class="chapter-copy"><p class="eyebrow">Chapter ${chapter+1} of ${chapters.length}</p><h1>${esc(chapters[chapter])}</h1><p>${isCurrentChapter ? 'Up next · '+esc(next.title) : mastered+' of '+units.length+' units mastered'}</p></div>
+    ${chapterAction}
   </section>
   <section class="chapter-map"><div class="map-heading"><div><h2>Lesson map</h2><p>${mastered}/${units.length} mastered</p></div><label class="chapter-select"><span class="sr-only">Select chapter</span><select id="chapter-picker">${chapters.map((name,i)=>`<option value="${i}" ${i===chapter?'selected':''}>${i+1}. ${esc(name)}</option>`).join('')}</select></label></div>
-  <ol class="path">${units.map(unit=>unitRow(unit,next.id)).join('')}</ol></section>
+  <div id="path-field" class="path-field"><canvas id="path-track" aria-hidden="true"></canvas><ol class="path">${units.map((unit,index)=>unitStop(unit,allMastered ? null : next.id,index)).join('')}</ol></div>
+  <dialog id="path-preview" class="path-preview" aria-labelledby="path-preview-title"></dialog></section>
   <section class="placement-row"><div><h3>Know some Mandarin?</h3><p>${course.length} units across ${chapters.length} chapters</p></div>${button('Placement quiz','placement','','ghost')}</section>`;
 };
 screens.unit = () => `<div class="unit-view">
@@ -335,10 +398,10 @@ screens.result = () => {
   const title = data.mode==='placement' ? 'Placement complete' : data.mode==='lesson' ? 'Lesson complete' : 'Practice complete';
   const showUnit = ['lesson','legend','timed'].includes(data.mode);
   return `<section class="lesson-result">
-    <div class="result-art">${icon(score>=75?'trophy':'star',true)}${avatar(score>=75?4:3)}</div>
+    <div class="result-art">${icon(score>=75?'trophy':'star',true)}${score>=75 ? avatar(7,'scene celebrate') : avatar(3)}</div>
     <h1>${title}</h1>${placement ? `<p>Start with ${esc(placement.title)} in ${esc(chapters[placement.chapter])}.</p>` : showUnit ? `<p>${esc(data.unit.title)}</p>` : ''}
     <div class="result-stats"><div><strong>${score}%</strong><small>Accuracy</small></div><div><strong>${xp}</strong><small>XP earned</small></div><div><strong>${esc(grade(score))}</strong><small>Grade</small></div></div>
-    <div class="result-actions">${button('Course','nav','learn','primary')}${button('Practice hub','nav','practice','ghost')}</div></section>`;
+    <div class="result-actions">${button('Course','resume-path','','primary')}${button('Practice hub','nav','practice','ghost')}</div></section>`;
 };
 screens.progress = () => {
   const completed = Object.values(state.best).filter(p=>p>=75).length;
@@ -447,15 +510,30 @@ function speak(text, slow) {
 }
 function render() {
   document.body.dataset.page = page;
+  routeObserver?.disconnect();
+  routeObserver = null;
   traceWriter?.cancelQuiz();
   traceWriter = null;
   nav();
   $('screen').innerHTML = screens[page]();
   if (page === 'writing') mountTrace();
+  if (page === 'learn') mountPath();
 }
 const actions = {
   nav:value=>go(value),
   'nav-unit':value=>go('unit',value),
+  'path-unit':previewUnit,
+  'resume-path':()=>{
+    go('learn');
+    const next = document.querySelector('.path-stop.current .unit');
+    if (!next) return;
+    next.focus({preventScroll:true});
+    if (next.getBoundingClientRect().bottom > innerHeight - 72) {
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      next.scrollIntoView({block:'center', behavior:reduce?'auto':'smooth'});
+    }
+  },
+  'close-path-preview':()=>$('path-preview')?.close(),
   'nav-story':value=>go('story',value),
   'nav-scenario':value=>go('scenario',value),
   start:value=>start('lesson',value), legend:value=>start('legend',value), timed:value=>start('timed',value),
@@ -512,6 +590,7 @@ const actions = {
   }
 };
 document.addEventListener('click', event => {
+  if (event.target.id==='path-preview') event.target.close();
   const control = event.target.closest('[data-action]');
   if (control) actions[control.dataset.action]?.(control.dataset.value);
 });
@@ -543,6 +622,11 @@ document.addEventListener('submit', event => {
   }
 });
 window.gardenBack = () => {
+  const preview = $('path-preview');
+  if (preview?.open) {
+    preview.close();
+    return true;
+  }
   if (page==='learn') return false;
   if (page==='unit') go('learn',selected.chapter);
   else if (page==='quiz') go(['lesson','placement'].includes(quiz.mode)?'learn':'practice');

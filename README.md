@@ -47,6 +47,6 @@ Third-party notices are in `app/vendor-licenses/`.
 
 ## Interface design
 
-The course map highlights the next unit, with a chapter picker to browse all 75 units. Lesson screens give the exercise, answer choices, and check action priority. An explicit check step lets learners change a selection before grading, and feedback marks both the submitted answer and the correct choice.
+The winding lesson path highlights the next unit and marks mastered and Legendary units. Tap a stop to start a lesson or review its key phrases, and use the chapter picker to browse all 75 units. Rebecca’s full-body, cel-shaded sprite sheet has four wave frames and four celebration frames. These animations honor Android’s reduced-motion preference. Lesson screens give the exercise, answer choices, and check action priority. An explicit check step lets learners change a selection before grading, and feedback marks both the submitted answer and the correct choice.
 
 The redesign draws on [Nielsen Norman Group’s research into generic AI prototypes](https://www.nngroup.com/articles/ai-prototyping/), [Duolingo’s discussion of playful shape language](https://blog.duolingo.com/shape-language-duolingos-art-style/), and [Android’s touch target guidance](https://support.google.com/accessibility/android/answer/7101858).
