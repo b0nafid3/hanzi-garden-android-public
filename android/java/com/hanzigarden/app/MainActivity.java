@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) pendingExport = savedInstanceState.getString("pendingExport");
 
-        int paper = Color.rgb(248, 245, 236);
+        int paper = Color.WHITE;
         getWindow().setStatusBarColor(paper);
         getWindow().setNavigationBarColor(paper);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -70,6 +70,7 @@ public final class MainActivity extends Activity {
                     else if (path.endsWith(".css")) type = "text/css";
                     else if (path.endsWith(".png")) type = "image/png";
                     else if (path.endsWith(".webp")) type = "image/webp";
+                    else if (path.endsWith(".woff2")) type = "font/woff2";
                     return new WebResourceResponse(type, type.startsWith("text/") ? "UTF-8" : null,
                             200, "OK", Collections.singletonMap("Content-Security-Policy",
                             "default-src 'self'; connect-src https: http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'"),

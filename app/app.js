@@ -4,6 +4,7 @@ let saved;
 try { saved = JSON.parse(localStorage.getItem('hanzi-garden-v1')); } catch {}
 let state = { ...initial, ...saved };
 let page = 'learn', quiz, selected, feedback, result, traceWriter, timer, toastTimer;
+let chapterIndex, pickedAnswer;
 let storyIndex = 0, scenarioIndex = 0, scenarioAnswer = '', flashIndex = 0, revealed = false;
 let toneAnswer = '', toneIndex = 0, writingIndex = 0, conversation = [], busy = false, voiceMode = false, voiceTalking = false;
 const writing = [...'你好我是人大小山水火木日月中天口女学习谢馬马'];
@@ -17,7 +18,10 @@ const today = (offset = 0) => {
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const button = (label, action, value = '', style = 'ghost small') => `<button type="button" class="btn ${style}" data-action="${action}" data-value="${esc(value)}">${esc(label)}</button>`;
-const spoken = (value, slow = false) => button(slow ? 'Slow audio' : '▶ Audio', slow ? 'slow' : 'speak', value);
+const icon = (name, filled = false) => `<span class="symbol${filled ? ' filled' : ''}" aria-hidden="true">${name}</span>`;
+const iconButton = (label, name, action, value = '', style = 'ghost small') =>
+  `<button type="button" class="btn ${style}" data-action="${action}" data-value="${esc(value)}" aria-label="${esc(label)}" title="${esc(label)}">${icon(name)}</button>`;
+const spoken = (value, slow = false) => iconButton(slow ? 'Slow audio' : 'Play audio', slow ? 'graphic_eq' : 'volume_up', slow ? 'slow' : 'speak', value, 'audio-btn');
 const percent = n => Math.min(100, Math.max(0, n));
 const progress = n => `<div class="progress" role="progressbar" aria-valuenow="${percent(n)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percent(n)}%"></span></div>`;
 const py = value => state.pinyin ? `<small>${esc(value)}</small>` : '';
@@ -40,15 +44,19 @@ const known = id => allCards()[id];
 const due = () => Object.keys(state.cards).filter(id => known(id) && state.cards[id].due <= today()).sort((a,b) => (state.errors[b]?.count || 0) - (state.errors[a]?.count || 0));
 const unitNext = () => course.slice(state.placement || 0).find(unit => (state.best[unit.id] || 0) < 75) || course.at(-1);
 const grade = score => score >= 95 ? 'A+' : score >= 85 ? 'A' : score >= 75 ? 'B' : score >= 65 ? 'C' : 'Needs review';
-const navItems = [['learn','学','Learn'],['practice','✦','Practice'],['library','册','Library'],['rebecca','◉','Rebecca'],['progress','▥','Progress']];
+const navItems = [['learn','school','Learn'],['practice','timer','Practice'],['library','auto_stories','Library'],['rebecca','record_voice_over','Rebecca'],['progress','monitoring','Progress']];
 const activeNav = {unit:'learn',quiz:'learn',result:'learn',story:'library',scenario:'library',tones:'practice',writing:'practice',flash:'practice'};
 function nav() {
-  const brand = '<div class="brand"><span class="brandmark" lang="zh">汉</span><span>Hanzi Garden</span></div>';
-  const buttons = navItems.map(([id, icon, label]) => `<button class="navbtn ${(activeNav[page] || page) === id ? 'active' : ''}" data-action="nav" data-value="${id}" ${(activeNav[page] || page) === id ? 'aria-current="page"' : ''}><i aria-hidden="true">${icon}</i>${label}</button>`).join('');
+  const brand = '<div class="brand"><span class="brandmark" aria-hidden="true">汉</span><span>Hanzi Garden</span></div>';
+  const current = activeNav[page] || page;
+  const buttons = navItems.map(([id, name, label]) => `<button class="navbtn ${current === id ? 'active' : ''}" data-action="nav" data-value="${id}" ${current === id ? 'aria-current="page"' : ''}><span class="nav-icon">${icon(name, current===id)}</span><span>${label}</span></button>`).join('');
+  const days = streak();
   $('rail').innerHTML = brand + '<nav class="railnav" aria-label="Navigation">' + buttons + '</nav>';
   $('bottom').innerHTML = buttons;
-  $('top').innerHTML = `${brand}<span class="top-label">Mandarin Chinese</span><div class="stats"><span class="stat" aria-label="${streak()} day streak"><i aria-hidden="true">♨</i> ${streak()}</span><span class="stat" aria-label="${state.xp} experience points">${state.xp} XP</span><span class="stat energy" aria-label="Unlimited energy"><i aria-hidden="true">ϟ</i> ∞</span></div>`;
-  $('side').innerHTML = `<section class="card sidecard rebecca"><h3>${avatar()} Rebecca</h3><p>Practice a real conversation or ask about a phrase you missed.</p>${button('Open tutor','nav','rebecca','')}</section><section class="card sidecard"><h3>Daily practice</h3><p>${due().length ? due().length + ' cards due today' : 'Your reviews are up to date.'}</p>${button('Go to practice','nav','practice')}</section>`;
+  $('top').innerHTML = `${brand}<div class="course-label"><span class="course-mark" lang="zh" aria-hidden="true">汉</span><div><strong>Mandarin</strong><small>Hanzi Garden</small></div></div>
+  <div class="stats"><button class="stat streak-stat" data-action="nav" data-value="progress" aria-label="${days} day streak" title="Day streak">${icon('local_fire_department',true)} <b>${days}</b></button><button class="stat xp-stat" data-action="nav" data-value="progress" aria-label="${state.xp} experience points" title="Experience points">${icon('star',true)} <b>${state.xp}</b></button><span class="stat energy" aria-label="Unlimited energy" title="Unlimited energy">${icon('bolt',true)} <b>∞</b></span></div>`;
+  const reviews = due().length;
+  $('side').innerHTML = `<section class="side-tutor">${avatar(5)}<h3>Ask Rebecca</h3><p>Practice a conversation in Mandarin.</p>${button('Open tutor','nav','rebecca','ghost')}</section><section class="side-review">${icon('bookmark',true)}<div><h3>${reviews ? reviews+' cards due' : 'Flashcards'}</h3><p>${reviews ? 'Review what you’ve learned.' : 'Save phrases as you go.'}</p></div>${iconButton('Open flashcards','chevron_right','nav','flash','plain')}</section>`;
 }
 function avatar(frame = 0, type = 'reaction') {
   return `<span class="avatar sprite ${type}" aria-hidden="true" style="--col:${frame % 4};--row:${Math.floor(frame / 4)}"></span>`;
@@ -57,6 +65,7 @@ function go(next, value) {
   clearInterval(timer);
   quiz = null;
   page = next;
+  if (next === 'learn') chapterIndex = value;
   if (next === 'unit') selected = course[value];
   if (next === 'story') storyIndex = Number(value);
   if (next === 'scenario') { scenarioIndex = Number(value); scenarioAnswer = ''; }
@@ -78,37 +87,62 @@ function award(xp) {
   save();
 }
 function unitRow(unit, current) {
-  const [icon] = unit.words[0].zh;
   const best = state.best[unit.id];
-  return `<button class="unit ${unit.id === current ? 'current' : ''}" data-action="nav-unit" data-value="${unit.id}"><span class="unit-icon" aria-hidden="true">${esc(zh(icon))}</span><span><strong>${esc(unit.title)}</strong><small>Unit ${unit.id+1} · Grammar, recall and listening</small></span><aside>${state.medals[unit.id] ? '✦ ' : ''}${best !== undefined ? grade(best) : '›'}</aside></button>`;
+  const active = unit.id === current;
+  const mastered = best >= 75;
+  const medal = state.medals[unit.id];
+  const sample = unit.words[0];
+  return `<li class="path-stop ${active ? 'current' : ''} ${mastered ? 'mastered' : ''}">
+    <button class="unit" data-action="nav-unit" data-value="${unit.id}" ${active ? 'aria-current="step"' : ''}>
+      <span class="path-token" aria-hidden="true"><span lang="zh">${esc(zh([...sample.zh][0]))}</span>${mastered ? `<span class="path-check">${icon(medal ? 'trophy' : 'check',true)}</span>` : ''}</span>
+      <span class="unit-label"><small>Unit ${unit.id+1}${active ? ' · Up next' : ''}</small><strong>${esc(unit.title)}</strong><span lang="zh" class="sample">${esc(zh(sample.zh))}</span></span>
+      ${mastered ? `<span class="unit-grade">${esc(grade(best))}</span>` : icon(active?'arrow_forward':'chevron_right')}
+    </button></li>`;
 }
 const screens = {};
 screens.learn = () => {
   const next = unitNext();
-  return `<section class="hero"><img src="garden.webp" alt=""><div class="hero-content"><p class="eyebrow">Mandarin course</p><h1>${esc(next.title)}</h1><p>${esc(chapters[next.chapter])} · Unit ${next.id+1} of ${course.length}</p>${button('Open unit','nav-unit',next.id,'light')}</div></section>
-  <div class="section-head"><div><h2>Learning path</h2><p class="muted">${course.length} units · ${chapters.length} chapters</p></div>${button('Placement quiz','placement')}</div>
-  ${chapters.map((name, i) => `<details class="chapter" ${i === next.chapter ? 'open' : ''}><summary>${esc(name)} <span class="muted">· ${course.filter(u=>u.chapter===i && state.best[u.id]>=75).length}/${course.filter(u=>u.chapter===i).length} mastered</span></summary>${course.filter(u=>u.chapter===i).map(u=>unitRow(u,next.id)).join('')}</details>`).join('')}`;
+  const chapter = chapterIndex ?? next.chapter;
+  const units = course.filter(unit=>unit.chapter===chapter);
+  const mastered = units.filter(unit=>state.best[unit.id]>=75).length;
+  const allMastered = course.every(unit=>state.best[unit.id]>=75);
+  const isCurrentChapter = chapter === next.chapter && !allMastered;
+  const chapterAction = allMastered ? button('Review phrases','nav','practice','light lead-btn') : isCurrentChapter ? button('Open unit','nav-unit',next.id,'light lead-btn') : button('Return to current unit','my-chapter','','light lead-btn');
+  return `<section class="chapter-hero">
+    <div class="chapter-copy"><p class="eyebrow">Chapter ${chapter+1} of ${chapters.length}</p><h1>${esc(chapters[chapter])}</h1><p>${isCurrentChapter ? 'Up next · '+esc(next.title) : mastered+' of '+units.length+' units mastered'}</p>${chapterAction}</div>
+    <div class="chapter-art" aria-hidden="true"><span class="art-orbit"></span><span class="art-spark"></span><span class="art-tile" lang="zh">${esc(zh('你好'))}</span>${avatar(5)}</div>
+  </section>
+  <section class="chapter-map"><div class="map-heading"><div><h2>Lesson map</h2><p>${mastered}/${units.length} mastered</p></div><label class="chapter-select"><span class="sr-only">Select chapter</span><select id="chapter-picker">${chapters.map((name,i)=>`<option value="${i}" ${i===chapter?'selected':''}>${i+1}. ${esc(name)}</option>`).join('')}</select></label></div>
+  <ol class="path">${units.map(unit=>unitRow(unit,next.id)).join('')}</ol></section>
+  <section class="placement-row"><div><h3>Know some Mandarin?</h3><p>${course.length} units across ${chapters.length} chapters</p></div>${button('Placement quiz','placement','','ghost')}</section>`;
 };
-screens.unit = () => `${button('‹ Course','nav','learn')}<p class="eyebrow" style="margin-top:18px">Unit ${selected.id+1} · ${esc(chapters[selected.chapter])}</p><h1>${esc(selected.title)}</h1><section class="card"><h3>Grammar</h3><p>${esc(zh(selected.grammar))}</p></section><section class="card"><h3>Key phrases</h3>${selected.words.map(word => `<div class="word"><div><span class="han" lang="zh">${esc(zh(word.zh))}</span>${py(word.py)}<small>${esc(word.en[0])}</small></div><div class="row">${spoken(word.zh)}${spoken(word.zh,true)}${button('Save card','save-card',word.id)}</div></div>`).join('')}</section><div class="row">${button('Start lesson','start',selected.id,'')}${button('Legendary','legend',selected.id)}${button('Timed drill','timed',selected.id)}</div>`;
-const tile = (icon, title, detail, action, value='') => `<button class="tile" data-action="${action}" data-value="${esc(value)}"><span class="unit-icon" aria-hidden="true">${icon}</span><strong>${esc(title)}</strong><small>${esc(detail)}</small></button>`;
+screens.unit = () => `<div class="unit-view">
+  ${iconButton('Back to course','arrow_back','back-to-map','','plain back-btn')}
+  <header class="subpage-title"><p class="eyebrow">Unit ${selected.id+1} · ${esc(chapters[selected.chapter])}</p><h1>${esc(selected.title)}</h1></header>
+  <section class="grammar-note">${icon('menu_book')}<div><h3>Grammar</h3><p>${esc(zh(selected.grammar))}</p></div></section>
+  <section class="key-phrases"><h2>Key phrases</h2>${selected.words.map(word => `<div class="word"><div><span class="han" lang="zh">${esc(zh(word.zh))}</span><div class="phrase-gloss">${py(word.py)}<small>${esc(word.en[0])}</small></div></div><div class="word-actions">${spoken(word.zh)}${spoken(word.zh,true)}${iconButton('Save card','bookmark','save-card',word.id,'plain')}</div></div>`).join('')}</section>
+  <div class="row unit-extras">${button('Legendary','legend',selected.id)}${button('Timed drill','timed',selected.id)}</div>
+  <div class="unit-dock">${button('Start lesson','start',selected.id,'primary')}</div></div>`;
+const tile = (name, title, detail, action, value='', tone='blue') => `<button class="tile ${tone}" data-action="${action}" data-value="${esc(value)}"><span class="tile-icon">${icon(name,true)}</span><span><strong>${esc(title)}</strong><small>${esc(detail)}</small></span>${icon('chevron_right')}</button>`;
 screens.practice = () => {
   const missed = Object.entries(state.errors).filter(([id, error]) => known(id) && error.count > 0).sort((a,b)=>b[1].count-a[1].count);
-  const recommendation = missed.length ? 'Start with ' + known(missed[0][0]).en[0] + ' and the phrases you miss most.' : 'Your first graded lesson will personalize this plan.';
-  return `<h1>Practice</h1><section class="card"><h3>Recommended today</h3><p>${esc(recommendation)}</p>${button(missed.length ? 'Review mistakes' : 'Start next lesson',missed.length ? 'review' : 'start', missed.length ? '' : unitNext().id,'')}</section>
-  <div class="grid">${tile('↻','Mistakes',missed.length+' phrases need work','review')}${tile('卡','Flashcards & Anki',due().length+' cards due · export deck','nav','flash')}${tile('♫','Listening','Normal and slow Mandarin audio','listen')}${tile('◉','Speaking','Check the transcript of your Mandarin','speaking')}${tile('ā','Tone lab','Hear and distinguish four tones','nav','tones')}${tile('字','Handwriting','Trace characters in stroke order','nav','writing')}${tile('配','Word match','Match Mandarin and English','match')}${tile('⚡','Timed drill','90-second recall challenge','timed',unitNext().id)}</div>`;
+  const recommendation = missed.length ? 'Start with '+known(missed[0][0]).en[0]+' and the phrases you miss most.' : 'Finish a lesson to see which phrases need more review.';
+  return `<header class="subpage-title"><h1>Practice</h1></header><section class="practice-lead"><div><h2>${missed.length?'Review your mistakes':'Your next lesson'}</h2><p>${esc(recommendation)}</p>${button(missed.length ? 'Review mistakes' : 'Open unit',missed.length ? 'review' : 'nav-unit', missed.length ? '' : unitNext().id,'primary')}</div>${avatar(2)}</section>
+  <section class="study-section"><h2>Review</h2><div class="tile-list">${tile('refresh','Mistakes',missed.length+' to revisit','review')}${tile('bookmark','Flashcards & Anki',due().length+' cards due','nav','flash','gold')}${tile('timer','Timed drill','90-second recall','timed',unitNext().id,'gold')}</div></section>
+  <section class="study-section"><h2>Skills</h2><div class="tile-list">${tile('headphones','Listening','Hear Mandarin at two speeds','listen','','mint')}${tile('mic','Speaking','Check what your device hears','speaking','','mint')}${tile('graphic_eq','Tone lab','Distinguish the four tones','nav','tones','mint')}${tile('stylus','Handwriting','Practice stroke order','nav','writing','peach')}${tile('menu_book','Word match','Pair Mandarin and English','match','','peach')}</div></section>`;
 };
-screens.library = () => `<h1>Library</h1><p class="muted">Read short stories and practice real-world exchanges.</p><h2>Graded stories</h2><div class="grid">${stories.map((s,i)=>tile('读',s[0],s[1],'nav-story',i)).join('')}</div><h2>Immersive dialogues</h2><div class="grid">${scenarios.map((s,i)=>tile('说',s[0],'Listen, then respond','nav-scenario',i)).join('')}</div><section class="card"><h3>Culture notes</h3><p>In mainland China a <span lang="zh">${zh('斤')}</span> is 500 grams. At a market, <span lang="zh">${zh('多少钱一斤')}</span> asks the price per jin.</p><p>Before a meal, <span lang="zh">${zh('慢慢吃')}</span> is a friendly wish to enjoy the food and take your time.</p></section>`;
+screens.library = () => `<header class="subpage-title"><h1>Library</h1></header><section class="study-section"><h2>Short stories</h2><div class="tile-list story-list">${stories.map((s,i)=>tile('auto_stories',s[0],s[1],'nav-story',i,i%2?'gold':'blue')).join('')}</div></section><section class="study-section"><h2>Immersive dialogues</h2><div class="tile-list">${scenarios.map((s,i)=>tile('record_voice_over',s[0],'Listen, then respond','nav-scenario',i,'mint')).join('')}</div></section><section class="card"><h3>Culture notes</h3><p>In mainland China a <span lang="zh">${zh('斤')}</span> is 500 grams. At a market, <span lang="zh">${zh('多少钱一斤')}</span> asks the price per jin.</p><p>Before a meal, <span lang="zh">${zh('慢慢吃')}</span> is a friendly wish to enjoy the food and take your time.</p></section>`;
 screens.story = () => {
   const [title, level, text, pinyin, translation, question, answers, terms] = stories[storyIndex];
-  return `${button('‹ Library','nav','library')}<p class="eyebrow" style="margin-top:18px">${esc(level)}</p><h1>${esc(title)}</h1><section class="card"><div class="han" lang="zh">${esc(zh(text))}</div>${py(pinyin)}<div class="row">${spoken(text)}${spoken(text,true)}</div><details><summary>English translation</summary><p>${esc(translation)}</p></details></section><section class="card"><h3>Words from the story</h3>${terms.split(';').map((term,i)=>{ const [ch,p,e] = term.split('~'); return `<div class="word"><span><b lang="zh">${esc(zh(ch))}</b> ${esc(e)} ${py(p)}</span>${button('Save card','story-card',i)}</div>`; }).join('')}</section><section class="card"><h3>${esc(question)}</h3>${shuffle(answers).map(answer=>button(answer,'story-answer',answers.indexOf(answer),'ghost choice')).join('')}</section>`;
+  return `${button('‹ Library','nav','library')}<p class="eyebrow" style="margin-top:18px">${esc(level)}</p><h1>${esc(title)}</h1><section class="card reading-panel"><div class="han" lang="zh">${esc(zh(text))}</div>${py(pinyin)}<div class="row">${spoken(text)}${spoken(text,true)}</div><details><summary>English translation</summary><p>${esc(translation)}</p></details></section><section class="card"><h3>Words from the story</h3>${terms.split(';').map((term,i)=>{ const [ch,p,e] = term.split('~'); return `<div class="word"><span><b lang="zh">${esc(zh(ch))}</b> ${esc(e)} ${py(p)}</span>${button('Save card','story-card',i)}</div>`; }).join('')}</section><section class="card"><h3>${esc(question)}</h3>${shuffle(answers).map(answer=>button(answer,'story-answer',answers.indexOf(answer),'ghost choice')).join('')}</section>`;
 };
 screens.scenario = () => {
   const [title, line, hint, answer, pinyin, english, reply, replyEnglish] = scenarios[scenarioIndex];
-  return `${button('‹ Library','nav','library')}<h1 style="margin-top:16px">${esc(title)}</h1><section class="card"><div class="han" lang="zh">${esc(zh(line))}</div><p>${esc(hint)}</p>${spoken(line)} ${spoken(line,true)}</section><section class="card"><h3>Reply in Mandarin</h3><p>${esc(english)}</p><form id="scenario-form" class="chat-form"><input class="entry" name="answer" aria-label="Mandarin reply" required autocomplete="off">${button('🎙','dictate','scenario-form')}<button class="btn" type="submit">Check</button></form><details><summary>Show a model reply</summary><p>${esc(zh(answer))} · ${esc(pinyin)}</p></details>${scenarioAnswer ? `<div class="feedback ${matches(scenarioAnswer,answer)?'':'retry'}">${matches(scenarioAnswer,answer)? esc(zh(reply))+' · '+esc(replyEnglish) : 'Model reply: '+esc(zh(answer))+' · '+esc(pinyin)}</div>` : ''}</section>`;
+  return `${button('‹ Library','nav','library')}<h1 style="margin-top:16px">${esc(title)}</h1><section class="card"><div class="han" lang="zh">${esc(zh(line))}</div><p>${esc(hint)}</p>${spoken(line)} ${spoken(line,true)}</section><section class="card"><h3>Reply in Mandarin</h3><p>${esc(english)}</p><form id="scenario-form" class="chat-form"><input class="entry" name="answer" aria-label="Mandarin reply" required autocomplete="off">${iconButton('Dictate Mandarin','mic','dictate','scenario-form','ghost')}<button class="btn" type="submit">Check</button></form><details><summary>Show a model reply</summary><p>${esc(zh(answer))} · ${esc(pinyin)}</p></details>${scenarioAnswer ? `<div class="feedback ${matches(scenarioAnswer,answer)?'':'retry'}">${matches(scenarioAnswer,answer)? esc(zh(reply))+' · '+esc(replyEnglish) : 'Model reply: '+esc(zh(answer))+' · '+esc(pinyin)}</div>` : ''}</section>`;
 };
 screens.tones = () => {
   const [char] = tones[toneIndex];
-  return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Tone lab</h1><section class="card"><h3>Which tone do you hear?</h3><div class="row">${spoken(char)}${spoken(char,true)}</div>${tones.map((t,i)=>button(t[2],'tone-check',i,'ghost choice')).join('')}${toneAnswer ? `<div class="feedback">${esc(toneAnswer)}</div>${button('Next tone','tone-next')}</div>` : ''}</section><section class="card"><h3>Hear all four</h3>${tones.map(([h,p,n])=>`<div class="word"><span><b lang="zh">${esc(zh(h))}</b> · ${esc(p)}<small>${esc(n)}</small></span>${spoken(h)}</div>`).join('')}</section>`;
+  return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Tone lab</h1><section class="card tone-panel"><h3>Which tone do you hear?</h3><div class="row">${spoken(char)}${spoken(char,true)}</div>${tones.map((t,i)=>button(t[2],'tone-check',i,'ghost choice')).join('')}${toneAnswer ? `<div class="feedback">${esc(toneAnswer)}</div>${button('Next tone','tone-next')}` : ''}</section><section class="card"><h3>Hear all four</h3>${tones.map(([h,p,n])=>`<div class="word"><span><b lang="zh">${esc(zh(h))}</b> · ${esc(p)}<small>${esc(n)}</small></span>${spoken(h)}</div>`).join('')}</section>`;
 };
 screens.writing = () => `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Handwriting</h1><section class="card trace"><h3>Trace ${esc(zh(writing[writingIndex]))}</h3><p class="muted">Follow the stroke prompts to trace the character.</p><div id="writing" aria-label="Character tracing area"></div><p id="writing-status" role="status" class="muted"></p><div class="row">${button('Show strokes','trace-demo')}${button('Try again','trace-try')}${button('Next','trace-next')}</div></section>`;
 function mountTrace() {
@@ -117,7 +151,7 @@ function mountTrace() {
     $('writing-status').textContent = 'Stroke data unavailable for this character.';
     return;
   }
-  traceWriter = HanziWriter.create('writing', character, {width:200,height:200,padding:14,strokeColor:'#285740',highlightColor:'#a6503b',showCharacter:false,charDataLoader: (char, load) => load(strokeData[char])});
+  traceWriter = HanziWriter.create('writing', character, {width:200,height:200,padding:14,strokeColor:'#244dc8',highlightColor:'#bc491f',showCharacter:false,charDataLoader: (char, load) => load(strokeData[char])});
   traceQuiz();
 }
 function traceQuiz() {
@@ -149,7 +183,7 @@ screens.flash = () => {
   const list = flashList();
   const item = known(list[flashIndex % list.length]);
   const savedCount = Object.keys(state.cards).length;
-  return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Flashcards & Anki</h1><p class="muted">${due().length} due · ${savedCount} saved</p><section class="card"><h2 lang="zh">${esc(zh(item.zh))}</h2><div class="row">${spoken(item.zh)}${revealed ? '' : button('Reveal','reveal','','')}</div>${revealed ? `<p>${esc(item.py)} · ${esc(item.en[0])}</p><div class="row">${button('Again','rate','0')}${button('Hard','rate','1')}${button('Good','rate','2','')}</div>` : ''}${button('Next card','flash-next')}</section><section class="card"><h3>Export to Anki</h3><p>Import the tab-separated deck into Anki with Hanzi on the front and pinyin plus English on the back.</p><div class="row">${button('Export saved cards','export','saved','')}${button('Export full course','export','all')}</div></section>`;
+  return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Flashcards & Anki</h1><p class="muted">${due().length} due · ${savedCount} saved</p><section class="flashcard"><div class="flash-top">${icon('bookmark',true)}${spoken(item.zh)}</div><h2 lang="zh">${esc(zh(item.zh))}</h2>${revealed ? `<p>${esc(item.py)} · ${esc(item.en[0])}</p><div class="row">${button('Again','rate','0')}${button('Hard','rate','1')}${button('Good','rate','2','primary')}</div>` : button('Reveal','reveal','','primary')}${button('Next card','flash-next','','plain')}</section><section class="card"><h3>Export to Anki</h3><p>Import the tab-separated deck into Anki with Hanzi on the front and pinyin plus English on the back.</p><div class="row">${button('Export saved cards','export','saved','')}${button('Export full course','export','all')}</div></section>`;
 };
 function exportDeck(which) {
   const cards = which === 'all' ? allWords : Object.keys(state.cards).map(known).filter(Boolean);
@@ -197,7 +231,7 @@ function start(mode, unitId) {
   const available = modes[mode];
   const pool = [...unit.words,...previous,...course.slice(0,3).flatMap(u=>u.words)];
   quiz = {mode, unit, questions:items.map((w,i)=>createQuestion(w,available[i%available.length],pool)), index:0, correct:0, scored:0, expires:mode==='timed'?Date.now()+90000:0, responses:[]};
-  page = 'quiz'; feedback = null;
+  page = 'quiz'; feedback = null; pickedAnswer = undefined;
   window.scrollTo(0,0); render();
   if (quiz.expires) timer = setInterval(() => {
     if (!quiz) { clearInterval(timer); return; }
@@ -208,18 +242,49 @@ function start(mode, unitId) {
 }
 const questionLabels = {read:'Choose the English meaning',listen:'Listen and choose the meaning',match:'Match the English to Mandarin',recall:'Type the Mandarin',translate:'Translate into English',speak:'Say the Mandarin phrase'};
 function stems(q) {
-  if (q.type === 'listen') return `<div class="row">${spoken(q.word.zh)}${spoken(q.word.zh,true)}</div>`;
-  if (['recall','match','speak'].includes(q.type)) return `<div class="phrase">${esc(q.word.en[0])}</div>`;
-  return `<div class="phrase" lang="zh">${esc(zh(q.word.zh))}${quiz.mode === 'legend' || quiz.mode === 'placement' ? '' : py(q.word.py)}</div>`;
+  if (q.type === 'listen') return `<div class="prompt listening">${spoken(q.word.zh)}${spoken(q.word.zh,true)}</div>`;
+  if (['recall','match','speak'].includes(q.type)) return `<div class="prompt phrase">${esc(q.word.en[0])}</div>`;
+  return `<div class="prompt character-prompt"><div class="phrase" lang="zh">${esc(zh(q.word.zh))}${quiz.mode === 'legend' || quiz.mode === 'placement' ? '' : py(q.word.py)}</div>${spoken(q.word.zh)}</div>`;
+}
+function questionChoices(q) {
+  const expected = q.type === 'match' ? zh(q.word.zh) : q.word.en[0];
+  return `<div class="answer-list" role="group" aria-label="Answer choices">${q.options.map((choice,i)=>{
+    const chosen = feedback ? feedback.value === choice : pickedAnswer === i;
+    const right = feedback && choice === expected;
+    const wrong = feedback && chosen && !right;
+    return `<button type="button" class="answer ${chosen ? 'chosen' : ''} ${right ? 'right' : ''} ${wrong ? 'wrong' : ''}" data-action="choose" data-value="${i}" aria-pressed="${chosen}" ${feedback?'disabled':''}>
+      <span class="answer-letter">${right ? icon('check') : wrong ? icon('close') : 'ABCD'[i]}</span><span ${q.type==='match'?'lang="zh"':''}>${esc(choice)}</span></button>`;
+  }).join('')}</div>`;
 }
 screens.quiz = () => {
   const q = quiz.questions[quiz.index];
-  const answers = q.options.map((choice,i)=>button(choice,'choose',i,'ghost choice'+(feedback && feedback.value===choice ? (feedback.correct?' right':' wrong') : ''))).join('');
-  const input = q.type === 'speak' ? `<div class="row">${button('Start microphone','speech-question','','')}${button('Skip microphone','skip')}</div><p class="notice">Checks the recognized words. Tone accuracy is practiced in Tone Lab.</p>` :
-    `<form id="quiz-form"><input class="entry" name="answer" aria-label="Your answer" required autocomplete="off"><div class="row"><button class="btn" type="submit">Check answer</button></div></form>`;
-  return `<section class="quiz"><div class="row">${button('× Exit','nav',quiz.mode==='lesson'?'learn':'practice')}<span class="tag">${quiz.index+1} / ${quiz.questions.length}</span>${quiz.expires ? '<strong id="countdown">'+Math.max(0,Math.ceil((quiz.expires-Date.now())/1000))+'s</strong>' : ''}</div>${progress(quiz.index/quiz.questions.length*100)}
-  <h2>${questionLabels[q.type]}</h2>${stems(q)}
-  ${feedback ? `<section class="feedback ${feedback.correct ? '' : 'retry'}">${avatar(feedback.correct ? 1 : 3)}<strong>${feedback.skipped ? 'Skipped' : feedback.correct ? 'Correct' : 'Keep practicing'}</strong><p lang="zh">${esc(zh(q.word.zh))} · ${esc(q.word.py)} · ${esc(q.word.en[0])}</p><p>${esc(zh(course[+q.word.id.split(':')[0]]?.grammar || 'Read or listen to the phrase again, then try recalling it.'))}</p>${spoken(q.word.zh)} ${button('Report this exercise','report')}</section>${button('Continue','advance','','')}` : (answers || input)}</section>`;
+  const questionType = {read:'Reading',listen:'Listening',match:'Word match',recall:'Recall',translate:'Translation',speak:'Speaking'}[q.type];
+  const learning = ['lesson','placement'].includes(quiz.mode);
+  const explanation = course[+q.word.id.split(':')[0]]?.grammar;
+  let input = '';
+  if (q.options.length) input = questionChoices(q);
+  else if (q.type === 'speak' && !feedback) input = `<div class="speaking-input">${iconButton('Start microphone','mic','speech-question','','primary')}<div><strong>Tap the microphone to speak</strong><small>We check the words your device recognizes.</small></div></div>`;
+  else if (!feedback) input = '<form id="quiz-form"><label class="sr-only" for="quiz-input">Your answer</label><input id="quiz-input" class="entry answer-input" name="answer" placeholder="Type your answer" required autocomplete="off"></form>';
+  else if (!feedback.skipped) input = `<p class="submitted-answer">${icon(feedback.correct?'check':'close')}<span>${esc(feedback.value)}</span></p>`;
+  let dock;
+  if (feedback) {
+    dock = `<div class="answer-feedback"><span class="feedback-icon">${icon(feedback.correct?'check':'flag',true)}</span><div>
+      <h2 id="feedback-title" tabindex="-1">${feedback.skipped?'Answer revealed':feedback.correct?'Correct':'Keep practicing'}</h2>
+      <p><b lang="zh">${esc(zh(q.word.zh))}</b> · ${esc(q.word.py)} · ${esc(q.word.en[0])}</p>
+      ${!feedback.correct && explanation ? `<small>${esc(zh(explanation))}</small>` : ''}</div>${iconButton('Report this exercise','flag','report','','plain report-btn')}</div>${button('Continue','advance','','primary')}`;
+  } else if (q.type === 'speak') {
+    dock = button('Skip microphone','skip','','ghost');
+  } else if (q.options.length) {
+    dock = '<button type="button" id="check-choice" class="btn primary" data-action="check-choice" disabled>Check answer</button>';
+  } else {
+    dock = '<button type="submit" form="quiz-form" class="btn primary">Check answer</button>';
+  }
+  return `<section class="quiz">
+    <header class="quiz-header">${iconButton('Exit lesson','close','nav',learning?'learn':'practice','plain')}${progress((quiz.index+(feedback?1:0))/quiz.questions.length*100)}
+      <span class="question-count">${quiz.index+1}<span> / </span>${quiz.questions.length}</span>
+      ${quiz.expires ? '<strong id="countdown">'+Math.max(0,Math.ceil((quiz.expires-Date.now())/1000))+'s</strong>' : ''}</header>
+    <div class="quiz-body"><p class="eyebrow">${questionType}</p><h1 id="question-title" tabindex="-1">${questionLabels[q.type]}</h1>${stems(q)}${input}</div>
+    <div class="quiz-dock ${feedback ? feedback.correct?'success':'retry' : ''}"><div class="dock-inner">${dock}</div></div></section>`;
 };
 function record(value, skipped = false) {
   if (!quiz || feedback) return;
@@ -242,6 +307,7 @@ function record(value, skipped = false) {
     }
   }
   render();
+  $('feedback-title')?.focus({preventScroll:true});
 }
 function complete() {
   clearInterval(timer);
@@ -264,23 +330,39 @@ function complete() {
   result = { data,score,xp,placement };
   go('result');
 }
-screens.result = () => `<section class="quiz"><div class="card"><div class="row">${avatar(result.score>=75?4:3)}<h1>${result.data.mode==='placement'?'Placement complete':'Practice complete'}</h1></div><div class="score">${result.score}%</div><p><strong>${grade(result.score)}</strong> · ${result.data.correct} correct · +${result.xp} XP</p>${result.placement ? `<p>Start with ${esc(result.placement.title)} in ${esc(chapters[result.placement.chapter])}.</p>` : due().length ? '<p>Your practice plan includes phrases due for review.</p>' : ''}</div><div class="row">${button('Course','nav','learn','')}${button('Practice hub','nav','practice')}</div></section>`;
+screens.result = () => {
+  const {data,score,xp,placement} = result;
+  const title = data.mode==='placement' ? 'Placement complete' : data.mode==='lesson' ? 'Lesson complete' : 'Practice complete';
+  const showUnit = ['lesson','legend','timed'].includes(data.mode);
+  return `<section class="lesson-result">
+    <div class="result-art">${icon(score>=75?'trophy':'star',true)}${avatar(score>=75?4:3)}</div>
+    <h1>${title}</h1>${placement ? `<p>Start with ${esc(placement.title)} in ${esc(chapters[placement.chapter])}.</p>` : showUnit ? `<p>${esc(data.unit.title)}</p>` : ''}
+    <div class="result-stats"><div><strong>${score}%</strong><small>Accuracy</small></div><div><strong>${xp}</strong><small>XP earned</small></div><div><strong>${esc(grade(score))}</strong><small>Grade</small></div></div>
+    <div class="result-actions">${button('Course','nav','learn','primary')}${button('Practice hub','nav','practice','ghost')}</div></section>`;
+};
 screens.progress = () => {
   const completed = Object.values(state.best).filter(p=>p>=75).length;
   const average = Object.values(state.best).length ? Math.round(Object.values(state.best).reduce((a,b)=>a+b,0)/Object.values(state.best).length) : null;
   const canRepair = state.days.includes(today(-2)) && !state.days.includes(today(-1)) && state.repair !== today().slice(0,7);
-  return `<h1>Your progress</h1><section class="card gradegrid"><div><strong>${completed}/${course.length}</strong>Mastered</div><div><strong>${average===null?'—':average+'%'}</strong>Average best</div><div><strong>${Object.keys(state.medals).length}</strong>Legendary</div></section>
-  <section class="card"><h3>${streak()}-day streak</h3><p>Earn XP on a new day to extend your streak. Repair a one-day gap once per calendar month.</p>${canRepair ? button('Repair yesterday','repair') : ''}</section>
-  <section class="card"><h3>Study preferences</h3><p><label><input type="checkbox" id="pinyin" ${state.pinyin?'checked':''}> Show pinyin</label></p><p><label><input type="checkbox" id="traditional" ${state.traditional?'checked':''}> Traditional characters</label></p></section>
-  <section class="card"><h3>Unit grades</h3>${Object.keys(state.best).length ? `<table class="table"><thead><tr><th>Unit</th><th>Best</th><th>Grade</th></tr></thead><tbody>${Object.entries(state.best).map(([id,score])=>`<tr><td>${esc(course[id].title)}</td><td>${score}%</td><td>${grade(score)}</td></tr>`).join('')}</tbody></table>` : '<p>Complete a lesson to see its grade here.</p>'}</section>`;
+  const dayLabel = new Intl.DateTimeFormat('en', {weekday:'short',timeZone:'UTC'});
+  const week = Array.from({length:7},(_,i)=>today(i-6));
+  return `<header class="subpage-title"><h1>Your progress</h1></header>
+  <section class="streak-panel"><div class="streak-heading"><span class="streak-icon">${icon('local_fire_department',true)}</span><div><h2>${streak()}-day streak</h2><p>Activity over the last 7 days</p></div></div>
+  <ol class="streak-week">${week.map(day=>`<li><span>${dayLabel.format(new Date(day))}</span><span class="day-mark ${state.days.includes(day)?'done':''} ${day===today()?'today':''}" aria-label="${state.days.includes(day)?'Studied':'No activity'}">${state.days.includes(day)?icon('check'):'·'}</span></li>`).join('')}</ol>
+  ${canRepair ? button('Repair yesterday','repair') : ''}</section>
+  <section class="gradegrid"><div><strong>${completed}/${course.length}</strong>Mastered</div><div><strong>${average===null?'—':average+'%'}</strong>Average best</div><div><strong>${Object.keys(state.medals).length}</strong>Legendary</div></section>
+  <section class="study-section"><h2>Study preferences</h2><div class="preferences"><label>Show pinyin<input type="checkbox" id="pinyin" ${state.pinyin?'checked':''}></label><label>Traditional characters<input type="checkbox" id="traditional" ${state.traditional?'checked':''}></label></div></section>
+  <section class="study-section"><h2>Unit grades</h2>${Object.keys(state.best).length ? `<table class="table"><thead><tr><th>Unit</th><th>Best</th><th>Grade</th></tr></thead><tbody>${Object.entries(state.best).map(([id,score])=>`<tr><td>${esc(course[id].title)}</td><td>${score}%</td><td>${grade(score)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Complete a lesson to see its grade here.</p>'}</section>`;
 };
 screens.rebecca = () => {
-  const opening = '你好！ I’m Rebecca. We can practice a dialogue, review a mistake, or work on more natural Mandarin.';
-  return `<div class="row tutor-head">${avatar(voiceTalking ? 0 : busy ? 2 : 0, voiceTalking ? 'conversation' : 'reaction')}<h1>Rebecca</h1></div><p class="muted">${state.endpoint ? 'AI Mandarin tutor' : 'Connect a tutor server for AI chat.'}</p>
-  <div class="row">${button(voiceMode ? 'End voice practice' : 'Voice practice','voice-toggle')}${voiceMode ? button('🎙 Speak a turn','voice-turn','','') : ''}</div><div class="row">${button('Start a roleplay','prompt','Roleplay a short Mandarin conversation with me. You choose a realistic situation.')}${button('Review my mistakes','prompt','Teach me a short exercise based on my latest mistakes.')}${button('Advanced conversation','prompt','Use mainly Mandarin and help me develop fluent, nuanced answers on a concrete topic.')}</div>
-  <section class="card chatlog" aria-live="polite"><div class="bubble">${esc(opening)}</div>${conversation.map(msg=>`<div class="bubble ${msg.role==='user'?'user':''}">${esc(msg.content)}${msg.role==='assistant'? `<div class="bubble-tools">${spoken(msg.content)}</div>` : ''}</div>`).join('')}${busy?'<div class="bubble">Rebecca is thinking…</div>':''}</section>
-  <form id="chat-form" class="chat-form"><input class="entry" name="message" aria-label="Message Rebecca" required maxlength="1200" placeholder="Write in Chinese or English"><button type="button" class="btn ghost" data-action="dictate" data-value="chat-form" aria-label="Dictate Mandarin">🎙</button><button class="btn" ${busy?'disabled':''}>Send</button></form>
-  <section class="card"><details id="connection"><summary>Tutor connection</summary><form id="connection-form"><p><label>Server URL<input class="entry" name="endpoint" type="url" placeholder="https://your-tutor.example" value="${esc(state.endpoint)}"></label></p><p><label>App access code<input class="entry" type="password" name="access" value="${esc(state.access)}" autocomplete="off"></label></p><button class="btn">Save connection</button></form></details></section>`;
+  const opening = '你好！ What would you like to practice today?';
+  return `<header class="tutor-head">
+    <div><p class="eyebrow">AI Mandarin tutor</p><h1>Rebecca</h1><p>${state.endpoint ? 'Practice a conversation or review a mistake.' : 'Set up your tutor connection to start a conversation.'}</p></div>
+    ${avatar(voiceTalking ? 0 : busy ? 2 : 0, voiceTalking ? 'conversation' : 'reaction')}</header>
+  <details class="connection-panel" id="connection"><summary>Tutor connection</summary><form id="connection-form"><p><label>Server URL<input class="entry" name="endpoint" type="url" placeholder="https://your-tutor.example" value="${esc(state.endpoint)}"></label></p><p><label>App access code<input class="entry" type="password" name="access" value="${esc(state.access)}" autocomplete="off"></label></p><button class="btn primary">Save connection</button></form></details>
+  <div class="tutor-prompts" aria-label="Conversation starters">${button('Start a roleplay','prompt','Roleplay a short Mandarin conversation with me. You choose a realistic situation.')}${button('Review my mistakes','prompt','Teach me a short exercise based on my latest mistakes.')}${button('Advanced conversation','prompt','Use mainly Mandarin and help me develop fluent, nuanced answers on a concrete topic.')}${button(voiceMode ? 'End voice practice' : 'Voice practice','voice-toggle')}${voiceMode ? button('Speak a turn','voice-turn','','primary') : ''}</div>
+  <section class="chatlog" aria-live="polite"><div class="bubble">${esc(opening)}</div>${conversation.map(msg=>`<div class="bubble ${msg.role==='user'?'user':''}">${esc(msg.content)}${msg.role==='assistant'? `<div class="bubble-tools">${spoken(msg.content)}</div>` : ''}</div>`).join('')}${busy?'<div class="bubble pending">Rebecca is thinking…</div>':''}</section>
+  <form id="chat-form" class="chat-form"><input class="entry" name="message" aria-label="Message Rebecca" required maxlength="1200" placeholder="Write to Rebecca">${iconButton('Dictate Mandarin','mic','dictate','chat-form','ghost')}<button class="btn primary" ${busy?'disabled':''}>Send</button></form>`;
 };
 async function chat(message) {
   if (busy) return;
@@ -364,6 +446,7 @@ function speak(text, slow) {
   speechSynthesis.cancel(); speechSynthesis.speak(utterance);
 }
 function render() {
+  document.body.dataset.page = page;
   traceWriter?.cancelQuiz();
   traceWriter = null;
   nav();
@@ -378,9 +461,23 @@ const actions = {
   start:value=>start('lesson',value), legend:value=>start('legend',value), timed:value=>start('timed',value),
   placement:()=>start('placement'), review:()=>start('review'), listen:()=>start('listen'), speaking:()=>start('speaking'), match:()=>start('match'),
   speak:value=>speak(value,false), slow:value=>speak(value,true),
-  choose:value=>record(quiz.questions[quiz.index].options[Number(value)]),
+  'my-chapter':()=>go('learn'),
+  'back-to-map':()=>go('learn', selected.chapter),
+  choose:value=>{
+    if (feedback) return;
+    pickedAnswer = Number(value);
+    document.querySelectorAll('.answer').forEach(answer=>{
+      const chosen = answer.dataset.value===value;
+      answer.classList.toggle('chosen', chosen);
+      answer.setAttribute('aria-pressed', chosen);
+    });
+    $('check-choice').disabled = false;
+  },
+  'check-choice':()=>{
+    if (pickedAnswer !== undefined) record(quiz.questions[quiz.index].options[pickedAnswer]);
+  },
   skip:()=>record('',true),
-  advance:()=>{ if (++quiz.index >= quiz.questions.length) { complete(); return; } feedback=null; render(); },
+  advance:()=>{ if (++quiz.index >= quiz.questions.length) { complete(); return; } feedback=null; pickedAnswer=undefined; window.scrollTo(0,0); render(); $('question-title').focus({preventScroll:true}); },
   'speech-question':()=>dictate('quiz'), dictate,
   'save-card':addCard,
   'story-card':value=>{
@@ -419,6 +516,11 @@ document.addEventListener('click', event => {
   if (control) actions[control.dataset.action]?.(control.dataset.value);
 });
 document.addEventListener('change', event => {
+  if (event.target.id==='chapter-picker') {
+    chapterIndex = Number(event.target.value);
+    render();
+    $('chapter-picker').focus({preventScroll:true});
+  }
   if (['pinyin','traditional'].includes(event.target.id)) {state[event.target.id]=event.target.checked;save();}
 });
 document.addEventListener('submit', event => {
@@ -442,7 +544,9 @@ document.addEventListener('submit', event => {
 });
 window.gardenBack = () => {
   if (page==='learn') return false;
-  go(page==='quiz' ? activeNav.quiz : activeNav[page] || 'learn');
+  if (page==='unit') go('learn',selected.chapter);
+  else if (page==='quiz') go(['lesson','placement'].includes(quiz.mode)?'learn':'practice');
+  else go(activeNav[page] || 'learn');
   return true;
 };
 render();

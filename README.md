@@ -44,3 +44,9 @@ You can also open the server URL in a desktop browser to preview the app. Online
 Sources: [Duolingo feature list](https://join.duolingo.com/plus), [Duolingo practice options](https://blog.duolingo.com/ways-to-practice-in-duolingo/), [Duolingo streak repair](https://blog.duolingo.com/super-duolingo-launch/), [Duolingo video-call rollout](https://investors.duolingo.com/static-files/e1ee336e-b024-486f-875c-afd722653067#page=4), [HelloChinese Android listing](https://play.google.com/store/apps/details?hl=en-US&id=com.hellochinese), [Premium+ learner report](https://www.reddit.com/r/ChineseLanguage/comments/1i58xkz), [Mandarin course learner report](https://www.reddit.com/r/duolingo/comments/1rh9k41/review_of_duolingo_mandarin_sections_13_useful/), [Language Log critique](https://languagelog.ldc.upenn.edu/nll/?p=35481).
 
 Third-party notices are in `app/vendor-licenses/`.
+
+## Interface design
+
+The course map highlights the next unit, with a chapter picker to browse all 75 units. Lesson screens give the exercise, answer choices, and check action priority. An explicit check step lets learners change a selection before grading, and feedback marks both the submitted answer and the correct choice.
+
+The redesign draws on [Nielsen Norman Group’s research into generic AI prototypes](https://www.nngroup.com/articles/ai-prototyping/), [Duolingo’s discussion of playful shape language](https://blog.duolingo.com/shape-language-duolingos-art-style/), and [Android’s touch target guidance](https://support.google.com/accessibility/android/answer/7101858).

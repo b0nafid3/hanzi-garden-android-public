@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const { OPENAI_API_KEY, OPENAI_MODEL = 'gpt-4.1-mini', REBECCA_ACCESS_CODE, PORT = '8787', HOST = '127.0.0.1' } = process.env;
 const appDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '../app');
 const appOrigin = 'https://appassets.androidplatform.net';
-const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.png':'image/png'};
+const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.png':'image/png','.woff2':'font/woff2'};
 const limit = 24;
 let windowStart = 0;
 let requests = 0;
