@@ -1,10 +1,17 @@
 const $ = id => document.getElementById(id);
-const initial = { best:{}, medals:{}, cards:{}, errors:{}, custom:{}, xp:0, days:[], repair:'', pinyin:true, traditional:false, endpoint:'', access:'', reports:[] };
+const initial = { best:{}, medals:{}, cards:{}, errors:{}, custom:{}, xp:0, days:[], repair:'', seen:{}, assisted:{}, pinyin:true, traditional:false, endpoint:'', access:'', reports:[] };
 let saved;
 try { saved = JSON.parse(localStorage.getItem('hanzi-garden-v1')); } catch {}
 let state = { ...initial, ...saved };
+if (!saved?.seen) {
+  for (const unit of course) {
+    if (state.best[unit.id] >= 75) {
+      for (const word of unit.words) state.seen[word.id] = true;
+    }
+  }
+}
 let page = 'learn', quiz, selected, feedback, result, traceWriter, timer, toastTimer;
-let chapterIndex, pickedAnswer, routeObserver;
+let chapterIndex, pickedAnswer, routeObserver, study;
 let storyIndex = 0, scenarioIndex = 0, scenarioAnswer = '', flashIndex = 0, revealed = false;
 let toneAnswer = '', toneIndex = 0, writingIndex = 0, conversation = [], busy = false, voiceMode = false, voiceTalking = false;
 const writing = [...'你好我是人大小山水火木日月中天口女学习谢馬马'];
@@ -24,7 +31,6 @@ const iconButton = (label, name, action, value = '', style = 'ghost small') =>
 const spoken = (value, slow = false) => iconButton(slow ? 'Slow audio' : 'Play audio', slow ? 'graphic_eq' : 'volume_up', slow ? 'slow' : 'speak', value, 'audio-btn');
 const percent = n => Math.min(100, Math.max(0, n));
 const progress = n => `<div class="progress" role="progressbar" aria-valuenow="${percent(n)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percent(n)}%"></span></div>`;
-const py = value => state.pinyin ? `<small>${esc(value)}</small>` : '';
 const save = () => localStorage.setItem('hanzi-garden-v1', JSON.stringify(state));
 const toast = message => {
   clearTimeout(toastTimer);
@@ -43,9 +49,11 @@ const allCards = () => ({ ...wordMap, ...state.custom });
 const known = id => allCards()[id];
 const due = () => Object.keys(state.cards).filter(id => known(id) && state.cards[id].due <= today()).sort((a,b) => (state.errors[b]?.count || 0) - (state.errors[a]?.count || 0));
 const unitNext = () => course.slice(state.placement || 0).find(unit => (state.best[unit.id] || 0) < 75) || course.at(-1);
+const hasStudied = word => Boolean(state.seen[word.id] || state.custom[word.id]);
+const phraseNote = word => unitTeaching[course[Number(word.id.split(':')[0])]?.title]?.notes[Number(word.id.split(':')[1])];
 const grade = score => score >= 95 ? 'A+' : score >= 85 ? 'A' : score >= 75 ? 'B' : score >= 65 ? 'C' : 'Needs review';
 const navItems = [['learn','school','Learn'],['practice','timer','Practice'],['library','auto_stories','Library'],['rebecca','record_voice_over','Rebecca'],['progress','monitoring','Progress']];
-const activeNav = {unit:'learn',quiz:'learn',result:'learn',story:'library',scenario:'library',tones:'practice',writing:'practice',flash:'practice'};
+const activeNav = {unit:'learn',study:'learn',quiz:'learn',result:'learn',story:'library',scenario:'library',tones:'practice',writing:'practice',flash:'practice'};
 function nav() {
   const brand = '<div class="brand"><span class="brandmark" aria-hidden="true">汉</span><span>Hanzi Garden</span></div>';
   const current = activeNav[page] || page;
@@ -193,31 +201,57 @@ screens.learn = () => {
 };
 screens.unit = () => `<div class="unit-view">
   ${iconButton('Back to course','arrow_back','back-to-map','','plain back-btn')}
-  <header class="subpage-title"><p class="eyebrow">Unit ${selected.id+1} · ${esc(chapters[selected.chapter])}</p><h1>${esc(selected.title)}</h1></header>
-  <section class="grammar-note">${icon('menu_book')}<div><h3>Grammar</h3><p>${esc(zh(selected.grammar))}</p></div></section>
-  <section class="key-phrases"><h2>Key phrases</h2>${selected.words.map(word => `<div class="word"><div><span class="han" lang="zh">${esc(zh(word.zh))}</span><div class="phrase-gloss">${py(word.py)}<small>${esc(word.en[0])}</small></div></div><div class="word-actions">${spoken(word.zh)}${spoken(word.zh,true)}${iconButton('Save card','bookmark','save-card',word.id,'plain')}</div></div>`).join('')}</section>
+  <header class="subpage-title"><p class="eyebrow">Unit ${selected.id+1} · ${esc(chapters[selected.chapter])}</p><h1>${esc(selected.title)}</h1><p class="unit-goal">${esc(unitTeaching[selected.title].goal)}</p></header>
+  <section class="grammar-note">${icon('menu_book')}<div><h3>Pattern to notice</h3><p>${esc(zh(selected.grammar))}</p></div></section>
+  <section class="key-phrases"><h2>Key phrases</h2>${selected.words.map(word => `<div class="word"><div><span class="han">${annotated(word)}</span><small>${esc(word.en[0])}</small></div><div class="word-actions">${spoken(word.zh)}${spoken(word.zh,true)}${iconButton('Save card','bookmark','save-card',word.id,'plain')}</div></div>`).join('')}</section>
   <div class="row unit-extras">${button('Legendary','legend',selected.id)}${button('Timed drill','timed',selected.id)}</div>
   <div class="unit-dock">${button('Start lesson','start',selected.id,'primary')}</div></div>`;
+
+function teach(unit, mode) {
+  study = {unit,mode,index:0};
+  go('study');
+  $('study-title').focus({preventScroll:true});
+}
+screens.study = () => {
+  const {unit,index,mode} = study;
+  const guide = unitTeaching[unit.title];
+  const word = unit.words[index];
+  const finalPhrase = index===unit.words.length-1;
+  const label = !finalPhrase ? 'Next phrase' : mode==='lesson' ? 'Start guided practice' : mode==='timed' ? 'Start timed drill' : 'Start Legendary';
+  return `<section class="quiz study-lesson">
+    <header class="quiz-header">${iconButton('Back to unit','arrow_back','study-exit','','plain')}${progress((index+1)/unit.words.length*100)}
+      <span class="question-count">${index+1}<span> / </span>${unit.words.length}</span></header>
+    <div class="quiz-body"><p class="eyebrow">Learn the phrases</p><h1 id="study-title" tabindex="-1">${esc(unit.title)}</h1><p class="unit-goal">${esc(guide.goal)}</p>
+      <div class="study-model"><div class="study-character">${annotated(word)}</div><strong>${esc(word.en[0])}</strong>
+        <div class="study-audio">${button('Play phrase','speak',word.zh,'primary')}${button('Play slowly','slow',word.zh,'ghost')}</div></div>
+      <section class="study-note"><h2>How it works</h2><p>${esc(zh(guide.notes[index]))}</p></section>
+      ${unit.id===0 && index===0 ? '<details class="study-tip"><summary>New to pinyin?</summary><p>Pinyin spells out the sounds above the characters. The accent shows the tone. For example, ā is high and steady, á rises, ǎ dips in isolation, and à falls.</p></details>' : ''}
+      ${finalPhrase ? `<details class="study-tip"><summary>Pattern to notice</summary><p>${esc(zh(unit.grammar))}</p></details>` : ''}
+    </div><div class="quiz-dock"><div class="dock-inner study-actions">${index ? iconButton('Previous phrase','arrow_back','study-previous','','ghost') : ''}${button(label,'study-next','','primary')}</div></div>
+  </section>`;
+};
 const tile = (name, title, detail, action, value='', tone='blue') => `<button class="tile ${tone}" data-action="${action}" data-value="${esc(value)}"><span class="tile-icon">${icon(name,true)}</span><span><strong>${esc(title)}</strong><small>${esc(detail)}</small></span>${icon('chevron_right')}</button>`;
 screens.practice = () => {
-  const missed = Object.entries(state.errors).filter(([id, error]) => known(id) && error.count > 0).sort((a,b)=>b[1].count-a[1].count);
+  const missed = Object.entries(state.errors).filter(([id, error]) => known(id) && hasStudied(known(id)) && error.count > 0).sort((a,b)=>b[1].count-a[1].count);
   const recommendation = missed.length ? 'Start with '+known(missed[0][0]).en[0]+' and the phrases you miss most.' : 'Finish a lesson to see which phrases need more review.';
   return `<header class="subpage-title"><h1>Practice</h1></header><section class="practice-lead"><div><h2>${missed.length?'Review your mistakes':'Your next lesson'}</h2><p>${esc(recommendation)}</p>${button(missed.length ? 'Review mistakes' : 'Open unit',missed.length ? 'review' : 'nav-unit', missed.length ? '' : unitNext().id,'primary')}</div>${avatar(2)}</section>
   <section class="study-section"><h2>Review</h2><div class="tile-list">${tile('refresh','Mistakes',missed.length+' to revisit','review')}${tile('bookmark','Flashcards & Anki',due().length+' cards due','nav','flash','gold')}${tile('timer','Timed drill','90-second recall','timed',unitNext().id,'gold')}</div></section>
-  <section class="study-section"><h2>Skills</h2><div class="tile-list">${tile('headphones','Listening','Hear Mandarin at two speeds','listen','','mint')}${tile('mic','Speaking','Check what your device hears','speaking','','mint')}${tile('graphic_eq','Tone lab','Distinguish the four tones','nav','tones','mint')}${tile('stylus','Handwriting','Practice stroke order','nav','writing','peach')}${tile('menu_book','Word match','Pair Mandarin and English','match','','peach')}</div></section>`;
+  <section class="study-section"><h2>Skills</h2><div class="tile-list">${tile('headphones','Listening with captions','Hear and read phrases you’ve studied','listen','','mint')}
+  ${tile('volume_up','Audio-only listening','Try phrases you’ve matched in guided listening','audio','','blue')}${tile('mic','Speaking','Check what your device hears','speaking','','mint')}${tile('graphic_eq','Tone lab','Distinguish the four tones','nav','tones','mint')}${tile('stylus','Handwriting','Practice stroke order','nav','writing','peach')}${tile('menu_book','Word match','Pair Mandarin and English','match','','peach')}</div></section>`;
 };
 screens.library = () => `<header class="subpage-title"><h1>Library</h1></header><section class="study-section"><h2>Short stories</h2><div class="tile-list story-list">${stories.map((s,i)=>tile('auto_stories',s[0],s[1],'nav-story',i,i%2?'gold':'blue')).join('')}</div></section><section class="study-section"><h2>Immersive dialogues</h2><div class="tile-list">${scenarios.map((s,i)=>tile('record_voice_over',s[0],'Listen, then respond','nav-scenario',i,'mint')).join('')}</div></section><section class="card"><h3>Culture notes</h3><p>In mainland China a <span lang="zh">${zh('斤')}</span> is 500 grams. At a market, <span lang="zh">${zh('多少钱一斤')}</span> asks the price per jin.</p><p>Before a meal, <span lang="zh">${zh('慢慢吃')}</span> is a friendly wish to enjoy the food and take your time.</p></section>`;
 screens.story = () => {
   const [title, level, text, pinyin, translation, question, answers, terms] = stories[storyIndex];
-  return `${button('‹ Library','nav','library')}<p class="eyebrow" style="margin-top:18px">${esc(level)}</p><h1>${esc(title)}</h1><section class="card reading-panel"><div class="han" lang="zh">${esc(zh(text))}</div>${py(pinyin)}<div class="row">${spoken(text)}${spoken(text,true)}</div><details><summary>English translation</summary><p>${esc(translation)}</p></details></section><section class="card"><h3>Words from the story</h3>${terms.split(';').map((term,i)=>{ const [ch,p,e] = term.split('~'); return `<div class="word"><span><b lang="zh">${esc(zh(ch))}</b> ${esc(e)} ${py(p)}</span>${button('Save card','story-card',i)}</div>`; }).join('')}</section><section class="card"><h3>${esc(question)}</h3>${shuffle(answers).map(answer=>button(answer,'story-answer',answers.indexOf(answer),'ghost choice')).join('')}</section>`;
+  return `${button('‹ Library','nav','library')}<p class="eyebrow" style="margin-top:18px">${esc(level)}</p><h1>${esc(title)}</h1><section class="card reading-panel"><div class="han story-hanzi">${annotated({zh:text,py:pinyin})}</div><div class="row">${spoken(text)}${spoken(text,true)}</div><details><summary>English translation</summary><p>${esc(translation)}</p></details></section><section class="card"><h3>Words from the story</h3>${terms.split(';').map((term,i)=>{ const [ch,p,e] = term.split('~'); return `<div class="word"><span><b>${annotated({zh:ch,py:p})}</b> ${esc(e)}</span>${button('Save card','story-card',i)}</div>`; }).join('')}</section><section class="card"><h3>${esc(question)}</h3>${shuffle(answers).map(answer=>button(answer,'story-answer',answers.indexOf(answer),'ghost choice')).join('')}</section>`;
 };
 screens.scenario = () => {
-  const [title, line, hint, answer, pinyin, english, reply, replyEnglish] = scenarios[scenarioIndex];
-  return `${button('‹ Library','nav','library')}<h1 style="margin-top:16px">${esc(title)}</h1><section class="card"><div class="han" lang="zh">${esc(zh(line))}</div><p>${esc(hint)}</p>${spoken(line)} ${spoken(line,true)}</section><section class="card"><h3>Reply in Mandarin</h3><p>${esc(english)}</p><form id="scenario-form" class="chat-form"><input class="entry" name="answer" aria-label="Mandarin reply" required autocomplete="off">${iconButton('Dictate Mandarin','mic','dictate','scenario-form','ghost')}<button class="btn" type="submit">Check</button></form><details><summary>Show a model reply</summary><p>${esc(zh(answer))} · ${esc(pinyin)}</p></details>${scenarioAnswer ? `<div class="feedback ${matches(scenarioAnswer,answer)?'':'retry'}">${matches(scenarioAnswer,answer)? esc(zh(reply))+' · '+esc(replyEnglish) : 'Model reply: '+esc(zh(answer))+' · '+esc(pinyin)}</div>` : ''}</section>`;
+  const [title,line,hint,answer,pinyin,english,reply,replyEnglish,linePinyin,replyPinyin] = scenarios[scenarioIndex];
+  const correct = scenarioAnswer && (matches(scenarioAnswer,answer) || acceptsPinyin(scenarioAnswer,{py:pinyin}));
+  return `${button('‹ Library','nav','library')}<h1 style="margin-top:16px">${esc(title)}</h1><section class="card"><div class="han">${annotated({zh:line,py:linePinyin})}</div><p>${esc(hint)}</p>${spoken(line)} ${spoken(line,true)}</section><section class="card"><h3>Reply in Mandarin</h3><p>${esc(english)}</p><form id="scenario-form" class="chat-form"><input class="entry" name="answer" aria-label="Mandarin reply" placeholder="Hanzi or pinyin" required autocomplete="off" data-pinyin-input autocapitalize="none">${iconButton('Dictate Mandarin','mic','dictate','scenario-form','ghost')}<button class="btn" type="submit">Check</button></form>${pinyinKeyboard()}<details><summary>Show a model reply</summary><p>${annotated({zh:answer,py:pinyin})}</p></details>${scenarioAnswer ? `<div class="feedback ${correct?'':'retry'}">${correct ? annotated({zh:reply,py:replyPinyin})+' · '+esc(replyEnglish) : 'Model reply: '+annotated({zh:answer,py:pinyin})}</div>` : ''}</section>`;
 };
 screens.tones = () => {
   const [char] = tones[toneIndex];
-  return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Tone lab</h1><section class="card tone-panel"><h3>Which tone do you hear?</h3><div class="row">${spoken(char)}${spoken(char,true)}</div>${tones.map((t,i)=>button(t[2],'tone-check',i,'ghost choice')).join('')}${toneAnswer ? `<div class="feedback">${esc(toneAnswer)}</div>${button('Next tone','tone-next')}` : ''}</section><section class="card"><h3>Hear all four</h3>${tones.map(([h,p,n])=>`<div class="word"><span><b lang="zh">${esc(zh(h))}</b> · ${esc(p)}<small>${esc(n)}</small></span>${spoken(h)}</div>`).join('')}</section>`;
+  return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Tone lab</h1><section class="card tone-panel"><h3>Which tone do you hear?</h3><div class="row">${spoken(char)}${spoken(char,true)}</div>${tones.map((t,i)=>button(t[2],'tone-check',i,'ghost choice')).join('')}${toneAnswer ? `<div class="feedback">${esc(toneAnswer)}</div>${button('Next tone','tone-next')}` : ''}</section><section class="card"><h3>Hear all four</h3>${tones.map(([h,p,n])=>`<div class="word"><span><b>${annotated({zh:h,py:p})}</b><small>${esc(n)}</small></span>${spoken(h)}</div>`).join('')}</section>`;
 };
 screens.writing = () => `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Handwriting</h1><section class="card trace"><h3>Trace ${esc(zh(writing[writingIndex]))}</h3><p class="muted">Follow the stroke prompts to trace the character.</p><div id="writing" aria-label="Character tracing area"></div><p id="writing-status" role="status" class="muted"></p><div class="row">${button('Show strokes','trace-demo')}${button('Try again','trace-try')}${button('Next','trace-next')}</div></section>`;
 function mountTrace() {
@@ -258,7 +292,7 @@ screens.flash = () => {
   const list = flashList();
   const item = known(list[flashIndex % list.length]);
   const savedCount = Object.keys(state.cards).length;
-  return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Flashcards & Anki</h1><p class="muted">${due().length} due · ${savedCount} saved</p><section class="flashcard"><div class="flash-top">${icon('bookmark',true)}${spoken(item.zh)}</div><h2 lang="zh">${esc(zh(item.zh))}</h2>${revealed ? `<p>${esc(item.py)} · ${esc(item.en[0])}</p><div class="row">${button('Again','rate','0')}${button('Hard','rate','1')}${button('Good','rate','2','primary')}</div>` : button('Reveal','reveal','','primary')}${button('Next card','flash-next','','plain')}</section><section class="card"><h3>Export to Anki</h3><p>Import the tab-separated deck into Anki with Hanzi on the front and pinyin plus English on the back.</p><div class="row">${button('Export saved cards','export','saved','')}${button('Export full course','export','all')}</div></section>`;
+  return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Flashcards & Anki</h1><p class="muted">${due().length} due · ${savedCount} saved</p><section class="flashcard"><div class="flash-top">${icon('bookmark',true)}${spoken(item.zh)}</div><h2>${annotated(item)}</h2>${revealed ? `<p>${esc(item.en[0])}</p><div class="row">${button('Again','rate','0')}${button('Hard','rate','1')}${button('Good','rate','2','primary')}</div>` : button('Reveal','reveal','','primary')}${button('Next card','flash-next','','plain')}</section><section class="card"><h3>Export to Anki</h3><p>Import the tab-separated deck into Anki with Hanzi on the front and pinyin plus English on the back.</p><div class="row">${button('Export saved cards','export','saved','')}${button('Export full course','export','all')}</div></section>`;
 };
 function exportDeck(which) {
   const cards = which === 'all' ? allWords : Object.keys(state.cards).map(known).filter(Boolean);
@@ -277,37 +311,69 @@ const english = text => normalize(String(text).toLowerCase().replace(/[’']/g,"
   "i'm":"i am","you're":"you are","he's":"he is","she's":"she is","it's":"it is","we're":"we are","they're":"they are","i'll":"i will","we'll":"we will","don't":"do not","doesn't":"does not","didn't":"did not","can't":"can not","cannot":"can not","isn't":"is not","aren't":"are not","haven't":"have not","let's":"let us"
 })[word]));
 const matches = (user, answer) => normalize(user) === normalize(answer) || normalize(user) === normalize(variant(answer));
-function createQuestion(word, type, pool) {
-  const value = w => type === 'read' || type === 'listen' ? w.en[0] : zh(w.zh);
-  const exact = type === 'read' || type === 'listen' ? word.en[0] : zh(word.zh);
-  const distractors = [...new Set(shuffle(pool).filter(w=>w.id!==word.id).map(value))].filter(v=>v!==exact);
-  return {word, type, options: ['read','listen','match'].includes(type) ? shuffle([exact,...distractors.slice(0,3)]) : []};
-}
-function start(mode, unitId) {
-  const unit = course[unitId] || unitNext();
-  const previous = course.slice(0,Math.max(1,unitNext().id+1)).flatMap(u=>u.words);
-  const mistakes = Object.entries(state.errors).filter(([id,e])=>known(id) && e.count>0).sort((a,b)=>b[1].count-a[1].count).map(([id])=>known(id));
-  let items;
-  if (mode === 'review') {
-    items = [...mistakes, ...due().map(known)];
-    items = [...new Map(items.map(word=>[word.id,word])).values()].slice(0,8);
-    if (!items.length) { toast('Your mistake queue is clear.'); return; }
-  } else if (mode === 'placement') {
-    items = [...new Set(course.map(u=>u.chapter))].map(chapter=>course.find(u=>u.chapter===chapter).words[1]);
-  } else if (['listen','speaking','match'].includes(mode)) {
-    const choices = [...mistakes,...shuffle(previous)];
-    items = [...new Map(choices.map(w=>[w.id,w])).values()].slice(0,7);
-  } else {
-    const foundation = unit.words;
-    const extra = mistakes.filter(w=>!foundation.some(f=>f.id===w.id) && +w.id.split(':')[0] <= unit.id).slice(0,2);
-    items = [...foundation,...foundation,...extra];
+function questionOptions(word, type, pool) {
+  const value = item => type === 'match' ? zh(item.zh) : item.en[0];
+  const choices = new Map([[value(word),word]]);
+  for (const item of shuffle(pool)) {
+    if (!choices.has(value(item))) choices.set(value(item),item);
+    if (choices.size===4) break;
   }
-  const modes = {listen:['listen'],speaking:['speak'],match:['match'],timed:['recall','listen','read'],legend:['recall','speak','translate'],lesson:['read','listen','match','recall','translate','listen'],review:['recall','listen','translate'],placement:['translate']};
-  const available = modes[mode];
-  const pool = [...unit.words,...previous,...course.slice(0,3).flatMap(u=>u.words)];
-  quiz = {mode, unit, questions:items.map((w,i)=>createQuestion(w,available[i%available.length],pool)), index:0, correct:0, scored:0, expires:mode==='timed'?Date.now()+90000:0, responses:[]};
+  return shuffle([...choices.values()]);
+}
+function createQuestion(word, type, pool) {
+  const choices = ['read','listen','match'].includes(type) ? questionOptions(word,type,pool) : [];
+  const options = choices.map(item=>type==='match' ? zh(item.zh) : item.en[0]);
+  return {word,type,options,choices,pool};
+}
+function start(mode, unitId, taught = false) {
+  const unit = course[unitId] || unitNext();
+  if (!taught && (mode==='lesson' || (['legend','timed'].includes(mode) && unit.words.some(word=>!hasStudied(word))))) {
+    teach(unit,mode);
+    return;
+  }
+  const studied = allWords.filter(hasStudied);
+  const mistakes = Object.entries(state.errors)
+    .filter(([id,error])=>known(id) && hasStudied(known(id)) && error.count>0)
+    .sort((a,b)=>b[1].count-a[1].count).map(([id])=>known(id));
+  const distinct = items => [...new Map(items.map(word=>[word.id,word])).values()];
+  let items;
+  if (mode==='review') {
+    items = distinct([...mistakes,...due().map(known).filter(hasStudied)]).slice(0,8);
+    if (!items.length) {toast('Your mistake queue is clear.');return;}
+  } else if (mode==='placement') {
+    items = chapters.map((_,index)=>course.find(u=>u.chapter===index).words[1]);
+  } else if (mode==='audio') {
+    items = shuffle(studied.filter(word=>state.assisted[word.id])).slice(0,7);
+    if (!items.length) {toast('Complete a guided listening question before trying audio-only.');return;}
+  } else if (['listen','speaking','match'].includes(mode)) {
+    items = distinct([...mistakes,...shuffle(studied)]).slice(0,7);
+    if (!items.length) {teach(unit,'lesson');return;}
+  } else {
+    items = [...unit.words,...shuffle(unit.words)];
+  }
+
+  const previous = mistakes.filter(word=>Number(word.id.split(':')[0])<unit.id).slice(0,2);
+  const modes = {
+    listen:['listen'],audio:['listen'],speaking:['speak'],match:['match'],timed:['recall','listen','read'],
+    legend:['recall','speak','translate'],review:['read','listen','recall'],placement:['translate'],
+    lesson:unit.chapter===0
+      ? ['listen','listen','listen','match','read','recall']
+      : ['listen','listen','listen','match','recall','read'],
+  };
+  const types = modes[mode];
+  const unitBased = ['lesson','legend','timed'].includes(mode);
+  const pool = unitBased ? unit.words : distinct([...items,...studied]);
+  const questions = items.map((word,i)=>createQuestion(word,types[i%types.length],pool));
+  if (mode==='lesson') {
+    for (const word of previous) {
+      const pastUnit = course[Number(word.id.split(':')[0])];
+      questions.push(createQuestion(word,'listen',pastUnit.words.filter(hasStudied)));
+    }
+  }
+  quiz = {mode,unit,questions,index:0,correct:0,scored:0,expires:mode==='timed'?Date.now()+90000:0,responses:[],showCaption:mode!=='audio'};
   page = 'quiz'; feedback = null; pickedAnswer = undefined;
   window.scrollTo(0,0); render();
+  $('question-title').focus({preventScroll:true});
   if (quiz.expires) timer = setInterval(() => {
     if (!quiz) { clearInterval(timer); return; }
     const remaining = Math.max(0, Math.ceil((quiz.expires-Date.now())/1000));
@@ -315,11 +381,17 @@ function start(mode, unitId) {
     if (remaining === 0) complete();
   },250);
 }
-const questionLabels = {read:'Choose the English meaning',listen:'Listen and choose the meaning',match:'Match the English to Mandarin',recall:'Type the Mandarin',translate:'Translate into English',speak:'Say the Mandarin phrase'};
+const questionLabels = {read:'Choose the English meaning',listen:'Listen and choose the meaning',match:'Match the English to Mandarin',recall:'Type Hanzi or pinyin',translate:'Translate into English',speak:'Say the Mandarin phrase'};
 function stems(q) {
-  if (q.type === 'listen') return `<div class="prompt listening">${spoken(q.word.zh)}${spoken(q.word.zh,true)}</div>`;
+  if (q.type==='listen') {
+    return `<div class="prompt listening listening-captioned">
+      <div class="listening-text" id="listening-caption" ${!quiz.showCaption && !feedback ? 'hidden' : ''}>${annotated(q.word)}</div>
+      <div class="listening-controls">${spoken(q.word.zh)}${spoken(q.word.zh,true)}</div>
+      ${quiz.mode==='audio' && !feedback ? `<button type="button" class="btn ghost small" data-action="caption-toggle" aria-controls="listening-caption" aria-expanded="${quiz.showCaption}">${quiz.showCaption?'Hide caption':'Show caption'}</button>` : ''}</div>`;
+  }
   if (['recall','match','speak'].includes(q.type)) return `<div class="prompt phrase">${esc(q.word.en[0])}</div>`;
-  return `<div class="prompt character-prompt"><div class="phrase" lang="zh">${esc(zh(q.word.zh))}${quiz.mode === 'legend' || quiz.mode === 'placement' ? '' : py(q.word.py)}</div>${spoken(q.word.zh)}</div>`;
+  const phrase = quiz.mode==='legend' || quiz.mode==='placement' ? `<span lang="zh">${esc(zh(q.word.zh))}</span>` : annotated(q.word);
+  return `<div class="prompt character-prompt"><div class="phrase hanzi-prompt">${phrase}</div>${spoken(q.word.zh)}</div>`;
 }
 function questionChoices(q) {
   const expected = q.type === 'match' ? zh(q.word.zh) : q.word.en[0];
@@ -328,24 +400,28 @@ function questionChoices(q) {
     const right = feedback && choice === expected;
     const wrong = feedback && chosen && !right;
     return `<button type="button" class="answer ${chosen ? 'chosen' : ''} ${right ? 'right' : ''} ${wrong ? 'wrong' : ''}" data-action="choose" data-value="${i}" aria-pressed="${chosen}" ${feedback?'disabled':''}>
-      <span class="answer-letter">${right ? icon('check') : wrong ? icon('close') : 'ABCD'[i]}</span><span ${q.type==='match'?'lang="zh"':''}>${esc(choice)}</span></button>`;
+      <span class="answer-letter">${right ? icon('check') : wrong ? icon('close') : 'ABCD'[i]}</span><span>${q.type==='match'?annotated(q.choices[i]):esc(choice)}</span></button>`;
   }).join('')}</div>`;
 }
 screens.quiz = () => {
   const q = quiz.questions[quiz.index];
   const questionType = {read:'Reading',listen:'Listening',match:'Word match',recall:'Recall',translate:'Translation',speak:'Speaking'}[q.type];
-  const learning = ['lesson','placement'].includes(quiz.mode);
-  const explanation = course[+q.word.id.split(':')[0]]?.grammar;
+  const learning = ['lesson','placement','legend','timed'].includes(quiz.mode);
+  const explanation = phraseNote(q.word);
   let input = '';
   if (q.options.length) input = questionChoices(q);
   else if (q.type === 'speak' && !feedback) input = `<div class="speaking-input">${iconButton('Start microphone','mic','speech-question','','primary')}<div><strong>Tap the microphone to speak</strong><small>We check the words your device recognizes.</small></div></div>`;
-  else if (!feedback) input = '<form id="quiz-form"><label class="sr-only" for="quiz-input">Your answer</label><input id="quiz-input" class="entry answer-input" name="answer" placeholder="Type your answer" required autocomplete="off"></form>';
+  else if (!feedback) {
+    const recall = q.type==='recall';
+    input = `<form id="quiz-form"><label class="sr-only" for="quiz-input">Your answer</label><input id="quiz-input" class="entry answer-input" name="answer" placeholder="${recall?'Hanzi or pinyin':'Type your answer'}" required autocomplete="off" ${recall?'data-pinyin-input autocapitalize="none"':''}></form>
+      ${recall ? pinyinKeyboard() : ''}${recall && quiz.mode!=='legend' ? button('Use word choices','word-choices','','plain small') : ''}`;
+  }
   else if (!feedback.skipped) input = `<p class="submitted-answer">${icon(feedback.correct?'check':'close')}<span>${esc(feedback.value)}</span></p>`;
   let dock;
   if (feedback) {
     dock = `<div class="answer-feedback"><span class="feedback-icon">${icon(feedback.correct?'check':'flag',true)}</span><div>
       <h2 id="feedback-title" tabindex="-1">${feedback.skipped?'Answer revealed':feedback.correct?'Correct':'Keep practicing'}</h2>
-      <p><b lang="zh">${esc(zh(q.word.zh))}</b> · ${esc(q.word.py)} · ${esc(q.word.en[0])}</p>
+      <p><b>${annotated(q.word)}</b> · ${esc(q.word.en[0])}</p>
       ${!feedback.correct && explanation ? `<small>${esc(zh(explanation))}</small>` : ''}</div>${iconButton('Report this exercise','flag','report','','plain report-btn')}</div>${button('Continue','advance','','primary')}`;
   } else if (q.type === 'speak') {
     dock = button('Skip microphone','skip','','ghost');
@@ -358,7 +434,7 @@ screens.quiz = () => {
     <header class="quiz-header">${iconButton('Exit lesson','close','nav',learning?'learn':'practice','plain')}${progress((quiz.index+(feedback?1:0))/quiz.questions.length*100)}
       <span class="question-count">${quiz.index+1}<span> / </span>${quiz.questions.length}</span>
       ${quiz.expires ? '<strong id="countdown">'+Math.max(0,Math.ceil((quiz.expires-Date.now())/1000))+'s</strong>' : ''}</header>
-    <div class="quiz-body"><p class="eyebrow">${questionType}</p><h1 id="question-title" tabindex="-1">${questionLabels[q.type]}</h1>${stems(q)}${input}</div>
+    <div class="quiz-body"><p class="eyebrow">${quiz.mode==='audio' ? 'Audio-only listening' : questionType}</p><h1 id="question-title" tabindex="-1">${questionLabels[q.type]}</h1>${stems(q)}${input}</div>
     <div class="quiz-dock ${feedback ? feedback.correct?'success':'retry' : ''}"><div class="dock-inner">${dock}</div></div></section>`;
 };
 function record(value, skipped = false) {
@@ -366,12 +442,13 @@ function record(value, skipped = false) {
   const q = quiz.questions[quiz.index];
   const correct = !skipped && (['read','listen','translate'].includes(q.type)
     ? q.word.en.some(answer=>english(value)===english(answer))
-    : matches(value,q.word.zh));
+    : matches(value,q.word.zh) || (q.type==='recall' && acceptsPinyin(value,q.word)));
   feedback = {value,correct,skipped};
   quiz.responses.push(correct);
   if (!skipped) {
     quiz.scored++;
     if (correct) quiz.correct++;
+    if (correct && q.type==='listen' && quiz.mode!=='audio' && hasStudied(q.word)) state.assisted[q.word.id] = true;
     if (quiz.mode !== 'placement') {
       const previous = state.errors[q.word.id] || {count:0, modes:{}};
       const modes = {...previous.modes};
@@ -437,7 +514,7 @@ screens.rebecca = () => {
   <details class="connection-panel" id="connection"><summary>Tutor connection</summary><form id="connection-form"><p><label>Server URL<input class="entry" name="endpoint" type="url" placeholder="https://your-tutor.example" value="${esc(state.endpoint)}"></label></p><p><label>App access code<input class="entry" type="password" name="access" value="${esc(state.access)}" autocomplete="off"></label></p><button class="btn primary">Save connection</button></form></details>
   <div class="tutor-prompts" aria-label="Conversation starters">${button('Start a roleplay','prompt','Roleplay a short Mandarin conversation with me. You choose a realistic situation.')}${button('Review my mistakes','prompt','Teach me a short exercise based on my latest mistakes.')}${button('Advanced conversation','prompt','Use mainly Mandarin and help me develop fluent, nuanced answers on a concrete topic.')}${button(voiceMode ? 'End voice practice' : 'Voice practice','voice-toggle')}${voiceMode ? button('Speak a turn','voice-turn','','primary') : ''}</div>
   <section class="chatlog" aria-live="polite"><div class="bubble">${esc(opening)}</div>${conversation.map(msg=>`<div class="bubble ${msg.role==='user'?'user':''}">${esc(msg.content)}${msg.role==='assistant'? `<div class="bubble-tools">${spoken(msg.content)}</div>` : ''}</div>`).join('')}${busy?'<div class="bubble pending">Rebecca is thinking…</div>':''}</section>
-  <form id="chat-form" class="chat-form"><input class="entry" name="message" aria-label="Message Rebecca" required maxlength="1200" placeholder="Write to Rebecca">${iconButton('Dictate Mandarin','mic','dictate','chat-form','ghost')}<button class="btn primary" ${busy?'disabled':''}>Send</button></form>`;
+  <form id="chat-form" class="chat-form"><input class="entry" name="message" aria-label="Message Rebecca" required maxlength="1200" placeholder="Write to Rebecca" data-pinyin-input autocapitalize="none">${iconButton('Dictate Mandarin','mic','dictate','chat-form','ghost')}<button class="btn primary" ${busy?'disabled':''}>Send</button></form>${pinyinKeyboard()}`;
 };
 async function chat(message) {
   if (busy) return;
@@ -540,8 +617,35 @@ const actions = {
   'nav-story':value=>go('story',value),
   'nav-scenario':value=>go('scenario',value),
   start:value=>start('lesson',value), legend:value=>start('legend',value), timed:value=>start('timed',value),
-  placement:()=>start('placement'), review:()=>start('review'), listen:()=>start('listen'), speaking:()=>start('speaking'), match:()=>start('match'),
+  placement:()=>start('placement'), review:()=>start('review'), listen:()=>start('listen'), audio:()=>start('audio'), speaking:()=>start('speaking'), match:()=>start('match'),
   speak:value=>speak(value,false), slow:value=>speak(value,true),
+  'caption-toggle':(_value,control)=>{
+    quiz.showCaption = !quiz.showCaption;
+    $('listening-caption').hidden = !quiz.showCaption;
+    control.textContent = quiz.showCaption ? 'Hide caption' : 'Show caption';
+    control.setAttribute('aria-expanded',quiz.showCaption);
+  },
+  'pinyin-toggle':togglePinyin,
+  'pinyin-key':editPinyin,
+  'pinyin-candidate':editPinyin,
+  'word-choices':()=>{
+    const q = quiz.questions[quiz.index];
+    quiz.questions[quiz.index] = createQuestion(q.word,'match',q.pool);
+    render();
+    $('question-title').focus({preventScroll:true});
+  },
+  'study-exit':()=>go('unit',study.unit.id),
+  'study-previous':()=>{study.index--;window.scrollTo(0,0);render();$('study-title').focus({preventScroll:true});},
+  'study-next':()=>{
+    const {unit,mode,index} = study;
+    state.seen[unit.words[index].id] = true;
+    save();
+    if (index===unit.words.length-1) {start(mode,unit.id,true);return;}
+    study.index++;
+    window.scrollTo(0,0);
+    render();
+    $('study-title').focus({preventScroll:true});
+  },
   'my-chapter':()=>go('learn'),
   'back-to-map':()=>returnToPath(selected),
   choose:value=>{
@@ -558,7 +662,7 @@ const actions = {
     if (pickedAnswer !== undefined) record(quiz.questions[quiz.index].options[pickedAnswer]);
   },
   skip:()=>record('',true),
-  advance:()=>{ if (++quiz.index >= quiz.questions.length) { complete(); return; } feedback=null; pickedAnswer=undefined; window.scrollTo(0,0); render(); $('question-title').focus({preventScroll:true}); },
+  advance:()=>{ if (++quiz.index >= quiz.questions.length) { complete(); return; } feedback=null; pickedAnswer=undefined; quiz.showCaption=quiz.mode!=='audio'; window.scrollTo(0,0); render(); $('question-title').focus({preventScroll:true}); },
   'speech-question':()=>dictate('quiz'), dictate,
   'save-card':addCard,
   'story-card':value=>{
@@ -595,8 +699,9 @@ const actions = {
 document.addEventListener('click', event => {
   if (event.target.id==='path-preview') event.target.close();
   const control = event.target.closest('[data-action]');
-  if (control) actions[control.dataset.action]?.(control.dataset.value);
+  if (control) actions[control.dataset.action]?.(control.dataset.value,control);
 });
+document.addEventListener('input', event=>{ if (event.target.hasAttribute('data-pinyin-input')) refreshCandidates(event.target); });
 document.addEventListener('change', event => {
   if (event.target.id==='chapter-picker') {
     chapterIndex = Number(event.target.value);
@@ -632,7 +737,8 @@ window.gardenBack = () => {
   }
   if (page==='learn') return false;
   if (page==='unit') returnToPath(selected);
-  else if (page==='quiz') go(['lesson','placement'].includes(quiz.mode)?'learn':'practice');
+  else if (page==='study') go('unit',study.unit.id);
+  else if (page==='quiz') go(['lesson','placement','legend','timed'].includes(quiz.mode)?'learn':'practice');
   else go(activeNav[page] || 'learn');
   return true;
 };

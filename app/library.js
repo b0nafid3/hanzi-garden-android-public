@@ -7,9 +7,9 @@ const stories = [
 ["The forgotten book","Beyond the basics","我把书忘在地铁上了。虽然那本书不贵，但是我很喜欢。后来有人把书送到了服务台。","Wǒ bǎ shū wàng zài dìtiě shang le. Suīrán nà běn shū bú guì, dànshì wǒ hěn xǐhuan. Hòulái yǒurén bǎ shū sòngdào le fúwùtái.","I left my book on the subway. It was inexpensive, but I really liked it. Later someone took it to the service desk.","Where does the book end up?",["At the service desk","At a bookstore","At home"],"虽然~suīrán~although;后来~hòulái~later;服务台~fúwùtái~service desk"]
 ];
 const scenarios = [
-["Order tea","你想喝什么？","What would you like to drink?","我想喝茶","wǒ xiǎng hē chá","Tea, please","好的，请稍等。","Great, please wait a moment."],
-["Find the subway","你要去哪儿？","Where are you going?","我要去地铁站","wǒ yào qù dìtiězhàn","I want to go to the subway station","一直走，然后往右转。","Go straight, then turn right."],
-["Make a weekend plan","周末你有什么打算？","What are your plans for the weekend?","我打算去爬山","wǒ dǎsuàn qù páshān","I plan to go hiking","好啊，我们一起去吧！","Great! Let’s go together."],
-["Pay at the market","你想买多少苹果？","How many apples would you like to buy?","我买一斤苹果","wǒ mǎi yì jīn píngguǒ","I’ll buy one jin of apples","好的，一共十块。","Okay. That’s ten yuan altogether."]
+["Order tea","你想喝什么？","What would you like to drink?","我想喝茶","wǒ xiǎng hē chá","Tea, please","好的，请稍等。","Great, please wait a moment.","Nǐ xiǎng hē shénme?","Hǎo de, qǐng shāo děng."],
+["Find the subway","你要去哪儿？","Where are you going?","我要去地铁站","wǒ yào qù dìtiězhàn","I want to go to the subway station","一直走，然后往右转。","Go straight, then turn right.","Nǐ yào qù nǎr?","Yìzhí zǒu, ránhòu wǎng yòu zhuǎn."],
+["Make a weekend plan","周末你有什么打算？","What are your plans for the weekend?","我打算去爬山","wǒ dǎsuàn qù páshān","I plan to go hiking","好啊，我们一起去吧！","Great! Let’s go together.","Zhōumò nǐ yǒu shénme dǎsuàn?","Hǎo a, wǒmen yìqǐ qù ba!"],
+["Pay at the market","你想买多少苹果？","How many apples would you like to buy?","我买一斤苹果","wǒ mǎi yì jīn píngguǒ","I’ll buy one jin of apples","好的，一共十块。","Okay. That’s ten yuan altogether.","Nǐ xiǎng mǎi duōshao píngguǒ?","Hǎo de, yígòng shí kuài."]
 ];
 const tones = [["妈","mā","First tone · high and steady"],["麻","má","Second tone · rising"],["马","mǎ","Third tone · low, dipping in isolation"],["骂","mà","Fourth tone · falling"]];

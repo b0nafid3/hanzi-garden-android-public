@@ -536,3 +536,74 @@ body[data-page="quiz"] main { padding: 0; }
 .flashcard h2 { margin: 3px 0 10px; font-size: 2.5rem; }
 .flashcard .row { justify-content: center; }
 .flashcard > .plain { display: flex; margin: 3px auto 0; }
+
+/* Word-aligned pronunciation and guided review. */
+.hanzi-line { display: inline; line-height: 1.45; }
+.hanzi-line ruby { ruby-align: center; white-space: nowrap; }
+.hanzi-line rt, .pinyin-line {
+  color: var(--muted);
+  font-family: Nunito, system-ui, sans-serif;
+  font-size: .6em;
+  font-weight: 800;
+  letter-spacing: 0;
+  line-height: 1.1;
+}
+.hanzi-line:has(.pinyin-line) { display: inline-grid; }
+.pinyin-line { margin-bottom: 2px; }
+.unit-goal { margin-top: 8px; color: var(--muted); }
+body[data-page="study"] :is(#rail,#top,#side,#bottom) { display: none; }
+body[data-page="study"] .shell { display: block; width: 100%; }
+body[data-page="study"] main { padding: 0; }
+.study-lesson .quiz-body { margin-top: 0; }
+.study-model {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 15px 0 12px;
+  padding: 16px 13px;
+  border-radius: 14px;
+  background: var(--blue-tint);
+  color: var(--ink);
+}
+.study-character { font-size: clamp(1.55rem,7.2vw,2.45rem); line-height: 1.35; }
+.study-model > strong { font-size: 1.04rem; }
+.study-audio, .study-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.study-actions { flex-wrap: nowrap; }
+.study-actions > .btn.ghost { width: 52px; padding-inline: 8px; }
+.study-actions > .btn.primary { flex: 1; }
+.study-note { padding: 12px 13px; border-left: 4px solid var(--blue); background: var(--neutral); border-radius: 0 10px 10px 0; }
+.study-note h2 { font-size: 1.08rem; }
+.study-note p { margin-top: 4px; }
+.study-tip { margin-top: 5px; }
+.study-tip p { padding-bottom: 8px; }
+.listening-captioned { flex-wrap: wrap; justify-content: flex-start !important; row-gap: 8px; }
+.listening-text { width: 100%; font-size: clamp(1.35rem, 5.4vw, 1.85rem); }
+.listening-controls { display: flex; gap: 7px; }
+.hanzi-prompt { font-size: clamp(1.35rem, 5.4vw, 1.85rem); }
+.answer .hanzi-line { font-size: 1.14rem; }
+.answer-feedback .hanzi-line rt { font-size: .73em; }
+.pinyin-composer { margin: 8px 0 2px; }
+.pinyin-keys { display: grid; gap: 4px; padding: 7px; margin-top: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--neutral); }
+[hidden] { display: none !important; }
+.pinyin-row { display: grid; grid-auto-columns: minmax(0,1fr); grid-auto-flow: column; gap: 3px; }
+.pinyin-key {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 2px;
+  color: var(--blue-edge);
+  background: white;
+  border: 1px solid #c6d1ec;
+  border-bottom-width: 2px;
+  border-radius: 7px;
+  font-weight: 850;
+}
+.pinyin-key:active { background: var(--blue-tint); }
+.pinyin-special { grid-template-columns: minmax(0,1fr) minmax(0,4fr) minmax(0,1fr); }
+.pinyin-candidates { display: flex; gap: 4px; min-height: 44px; align-items: center; overflow-x: auto; }
+.pinyin-candidates button { min-width: 44px; padding-inline: 7px; white-space: nowrap; }
+.pinyin-keys small { color: var(--muted); }
+@media (min-width: 420px) {
+  .pinyin-key { min-height: 48px; }
+}
+.story-hanzi .pinyin-line { font-size: .54em; line-height: 1.5; }
+.study-lesson .study-actions > .btn.ghost { flex: 0 0 52px; }
