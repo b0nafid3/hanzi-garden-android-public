@@ -1,11 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hanzigarden.app" android:versionCode="5" android:versionName="1.4.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hanzigarden.app" android:versionCode="6" android:versionName="1.5.0">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
   <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
   <queries>
     <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH"/></intent>
   </queries>
   <application android:label="Hanzi Garden" android:icon="@drawable/garden_icon" android:allowBackup="false" android:networkSecurityConfig="@xml/network_security" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <provider android:name=".UpdateFiles" android:authorities="com.hanzigarden.app.update" android:exported="false" android:grantUriPermissions="true"/>
     <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>

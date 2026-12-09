@@ -13,7 +13,7 @@ mkdir -p "$tmp/assets" "$tmp/classes" "$tmp/dex" build
 cp -R app "$tmp/assets/app"
 "$tools/aapt2" compile --dir android/res -o "$tmp/resources.zip"
 "$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml -A "$tmp/assets" -o "$tmp/unsigned.apk" "$tmp/resources.zip"
-"$java_home/bin/javac" -source 8 -target 8 -Xlint:-options -classpath "$platform" -d "$tmp/classes" android/java/com/hanzigarden/app/MainActivity.java
+"$java_home/bin/javac" -source 8 -target 8 -Xlint:-options -classpath "$platform" -d "$tmp/classes" android/java/com/hanzigarden/app/*.java
 "$java_home/bin/jar" cf "$tmp/classes.jar" -C "$tmp/classes" .
 "$tools/d8" --min-api 26 --lib "$platform" --output "$tmp/dex" "$tmp/classes.jar"
 "$java_home/bin/jar" ufM "$tmp/unsigned.apk" -C "$tmp/dex" classes.dex

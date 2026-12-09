@@ -676,3 +676,10 @@ body[data-page="study"] main { padding: 0; }
 .builder-tile { min-width: 48px; }
 .lesson-result h1:focus { outline: 0; }
 .lesson-result .result-actions:has([data-action="continue-result"]) { grid-template-columns: minmax(0, 2fr) minmax(0,1fr); }
+
+.updates-section { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+.updates-section h2 { margin-bottom:3px; }
+.update-copy { padding:19px; }
+.update-copy > p:not(.eyebrow) { margin-top:7px; color:var(--muted); }
+.update-actions { display:grid; grid-template-columns:1fr 1.45fr; gap:8px; margin-top:15px; }
+.update-notes { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.9rem; }

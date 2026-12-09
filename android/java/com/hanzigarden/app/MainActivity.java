@@ -3,9 +3,11 @@ package com.hanzigarden.app;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -19,6 +21,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Collections;
@@ -30,11 +33,13 @@ public final class MainActivity extends Activity {
     private static final String BASE_URL = "https://" + HOST + "/app/";
     private static final int SPEECH_REQUEST = 11;
     private static final int EXPORT_REQUEST = 12;
+    private static final int INSTALL_SETTINGS_REQUEST = 13;
 
     private WebView web;
     private TextToSpeech voice;
     private boolean mandarinReady;
     private boolean listening;
+    private boolean downloadingUpdate;
     private String pendingExport;
 
     @Override public void onCreate(Bundle savedInstanceState) {
@@ -109,7 +114,62 @@ public final class MainActivity extends Activity {
         web.evaluateJavascript("window.gardenNotice(" + JSONObject.quote(message) + ")", null);
     }
 
+    private void updateStatus(String message) {
+        if (!isDestroyed()) web.evaluateJavascript("window.gardenUpdateStatus?.(" + JSONObject.quote(message) + ")", null);
+    }
+
+    private void offerInstaller() {
+        try {
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                startActivityForResult(settings, INSTALL_SETTINGS_REQUEST);
+                return;
+            }
+            Intent installer = new Intent(Intent.ACTION_VIEW);
+            installer.setDataAndType(UpdateFiles.APK_URI, UpdateFiles.MIME);
+            installer.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(installer);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            updateStatus("Android could not open the update installer.");
+        }
+    }
+
     private final class Bridge {
+        @JavascriptInterface public String versionName() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException missing) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface public void downloadUpdate(String url, String accessCode, String digest, long size) {
+            runOnUiThread(() -> {
+                if (downloadingUpdate) return;
+                downloadingUpdate = true;
+                new Thread(() -> {
+                    boolean staged = false;
+                    try {
+                        UpdateDownload.stage(getApplicationContext(), url, accessCode, digest, size);
+                        staged = true;
+                    } catch (IOException | PackageManager.NameNotFoundException | NoSuchAlgorithmException | RuntimeException failed) {
+                        // The caller sees a single failure state without URL or access-code details.
+                    }
+                    final boolean valid = staged;
+                    runOnUiThread(() -> {
+                        downloadingUpdate = false;
+                        if (isDestroyed()) return;
+                        if (valid) {
+                            updateStatus("Update downloaded. Follow Android’s installation prompts.");
+                            offerInstaller();
+                        } else {
+                            updateStatus("Update download or verification failed. Check for updates and try again.");
+                        }
+                    });
+                }, "HanziUpdate").start();
+            });
+        }
+
         @JavascriptInterface public void speak(String text, boolean slow) {
             runOnUiThread(() -> {
                 if (!mandarinReady) {
@@ -164,7 +224,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == SPEECH_REQUEST) {
+        if (requestCode == INSTALL_SETTINGS_REQUEST) {
+            if (getPackageManager().canRequestPackageInstalls()) offerInstaller();
+            else updateStatus("Installation was declined. You can check for updates again.");
+        } else if (requestCode == SPEECH_REQUEST) {
             listening = false;
             if (resultCode == RESULT_OK && data != null) {
                 ArrayList<String> answers = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
@@ -184,6 +247,11 @@ public final class MainActivity extends Activity {
                 notice("Could not save the Anki deck.");
             }
         }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (web != null) web.evaluateJavascript("window.gardenCheckForUpdates?.()", null);
     }
 
     @Override public void onBackPressed() {

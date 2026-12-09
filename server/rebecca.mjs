@@ -3,8 +3,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createUpdateProxy } from './release-updates.mjs';
 
-const { OPENAI_API_KEY, OPENAI_MODEL = 'gpt-4.1-mini', REBECCA_ACCESS_CODE, PORT = '8787', HOST = '127.0.0.1' } = process.env;
+const { OPENAI_API_KEY, OPENAI_MODEL = 'gpt-4.1-mini', REBECCA_ACCESS_CODE, GITHUB_RELEASE_TOKEN, PORT = '8787', HOST = '127.0.0.1' } = process.env;
 const appDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '../app');
 const appOrigin = 'https://appassets.androidplatform.net';
 const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.png':'image/png','.woff2':'font/woff2'};
@@ -27,6 +28,8 @@ function allowed(request) {
   return provided.length === expected.length && timingSafeEqual(provided,expected);
 }
 
+const handleUpdates = createUpdateProxy({token:GITHUB_RELEASE_TOKEN,allowed});
+
 async function readPayload(request) {
   const chunks = [];
   let size = 0;
@@ -44,11 +47,13 @@ export async function handler(request, response, fetchModel = fetch) {
     response.setHeader('Access-Control-Allow-Origin', appOrigin);
     response.setHeader('Vary','Origin');
     response.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
-    response.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
+    response.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');
     if (request.headers['access-control-request-private-network'] === 'true') {
       response.setHeader('Access-Control-Allow-Private-Network','true');
     }
   }
+
+  if (url.pathname.startsWith('/api/updates/')) return handleUpdates(request,response,url.pathname);
 
   if (url.pathname === '/api/rebecca') {
     if (request.method === 'OPTIONS') {response.writeHead(204);response.end();return;}

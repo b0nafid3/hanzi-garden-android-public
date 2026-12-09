@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const initial = { best:{}, medals:{}, cards:{}, errors:{}, custom:{}, xp:0, days:[], repair:'', seen:{}, assisted:{}, drafts:{}, pinyin:true, sounds:true, traditional:false, endpoint:'', access:'', reports:[] };
+const initial = { best:{}, medals:{}, cards:{}, errors:{}, custom:{}, xp:0, days:[], repair:'', seen:{}, assisted:{}, drafts:{}, declinedUpdate:'', pinyin:true, sounds:true, traditional:false, endpoint:'', access:'', reports:[] };
 let saved;
 try { saved = JSON.parse(localStorage.getItem('hanzi-garden-v1')); } catch {}
 let state = { ...initial, ...saved };
@@ -670,6 +670,7 @@ screens.progress = () => {
   ${canRepair ? button('Repair yesterday','repair') : ''}</section>
   <section class="gradegrid"><div><strong>${completed}/${course.length}</strong>Mastered</div><div><strong>${average===null?'—':average+'%'}</strong>Average best</div><div><strong>${Object.keys(state.medals).length}</strong>Legendary</div></section>
   <section class="study-section"><h2>Study preferences</h2><div class="preferences"><label>Show pinyin<input type="checkbox" id="pinyin" ${state.pinyin?'checked':''}></label><label>Traditional characters<input type="checkbox" id="traditional" ${state.traditional?'checked':''}></label><label>Sound effects<input type="checkbox" id="sounds" ${state.sounds?'checked':''}></label></div></section>
+  ${window.Garden?.versionName ? `<section class="study-section updates-section"><div><h2>App updates</h2><p class="muted">Installed version ${esc(Garden.versionName())}</p></div>${button('Check for updates','check-update','','ghost')}</section>` : ''}
   <section class="study-section"><h2>Unit grades</h2>${Object.keys(state.best).length ? `<table class="table"><thead><tr><th>Unit</th><th>Best</th><th>Grade</th></tr></thead><tbody>${Object.entries(state.best).map(([id,score])=>`<tr><td>${esc(course[id].title)}</td><td>${score}%</td><td>${grade(score)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Complete a lesson to see its grade here.</p>'}</section>`;
 };
 screens.rebecca = () => {
@@ -773,8 +774,12 @@ function render() {
   $('screen').innerHTML = screens[page]();
   if (page === 'writing') mountTrace();
   if (page === 'learn') mountPath();
+  presentUpdate();
 }
 const actions = {
+  'check-update':()=>checkForUpdate(true),
+  'decline-update':declineUpdate,
+  'accept-update':acceptUpdate,
   nav:value=>go(value),
   'nav-unit':value=>go('unit',value),
   'path-unit':previewUnit,
@@ -921,6 +926,7 @@ document.addEventListener('submit', event => {
   }
 });
 window.gardenBack = () => {
+  if ($('update-dialog').open) {declineUpdate();return true;}
   const preview = $('path-preview');
   if (preview?.open) {
     preview.close();
