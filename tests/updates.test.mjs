@@ -15,7 +15,7 @@ const bytes = Buffer.from('test APK stream');
 const asset = {
   id:42,name:'hanzi-garden.apk',state:'uploaded',size:bytes.length,
   digest:'sha256:'+createHash('sha256').update(bytes).digest('hex'),
-  browser_download_url:'https://github.com/b0nafid3/hanzi-garden-android/releases/download/v1.6.0/hanzi-garden.apk',
+  browser_download_url:'https://github.com/b0nafid3/hanzi-garden-android-public/releases/download/v1.6.0/hanzi-garden.apk',
 };
 const release = {tag_name:'v1.6.0',body:'What changed',assets:[asset]};
 

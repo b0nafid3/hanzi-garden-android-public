@@ -67,7 +67,7 @@ Lessons resume from a saved study or practice step, including typed answers and 
 
 ## Sound effects
 
-The original synthesized sound cues in `app/sounds.js` are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They play offline and can be turned off under **Progress → Study preferences**.
+The original synthesized sound cues in `app/sounds.js` are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They play offline. A subtle tap cue covers app controls, including navigation, pinyin keys, and update prompts. Answer feedback and lesson completion have distinct cues. Turn them off under **Progress → Study preferences**.
 
 ## License
 
@@ -75,6 +75,6 @@ The original app code is available under the [MIT License](LICENSE). The sound e
 
 ## App updates
 
-Android checks the latest stable GitHub Release when the app opens and about every five minutes while it is in use. **Progress → App updates** can check immediately. Declining skips the prompt for that version. Accepting downloads the APK, verifies its SHA-256 digest and signing certificate, and opens the Android installer for your confirmation.
+Android checks the [public release feed](https://github.com/b0nafid3/hanzi-garden-android-public/releases/latest) when the app opens and about every five minutes while it is in use. **Progress → App updates** can check immediately. Declining skips the prompt for that version. Accepting downloads the APK, verifies its SHA-256 digest and signing certificate, and opens the Android installer for your confirmation.
 
-For a private repository, run the Rebecca server with a GitHub token that has read-only **Contents** access to this repository, in `GITHUB_RELEASE_TOKEN`. Set `REBECCA_ACCESS_CODE` and enter the server URL and only the app access code under **Rebecca → Tutor connection**. The update feed can run independently of OpenAI. GitHub tokens belong on the server. Each stable release should include a signed `hanzi-garden.apk` with a higher Android version code.
+For older installations using the private release feed, run the Rebecca server with a GitHub token that has read-only **Contents** access to the private repository, in `GITHUB_RELEASE_TOKEN`. Set `REBECCA_ACCESS_CODE` and enter the server URL and only the app access code under **Rebecca → Tutor connection**. The update feed can run independently of OpenAI. GitHub tokens belong on the server. Each stable release should include a signed `hanzi-garden.apk` with a higher Android version code.

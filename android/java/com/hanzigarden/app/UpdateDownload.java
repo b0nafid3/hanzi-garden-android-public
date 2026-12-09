@@ -22,7 +22,7 @@ import java.util.Locale;
 
 final class UpdateDownload {
     private static final long MAX_APK_SIZE = 100L * 1024 * 1024;
-    private static final String PUBLIC_PREFIX = "https://github.com/b0nafid3/hanzi-garden-android/releases/download/";
+    private static final String PUBLIC_PREFIX = "https://github.com/b0nafid3/hanzi-garden-android-public/releases/download/";
 
     static void stage(Context context, String address, String accessCode, String expectedDigest, long expectedSize)
             throws IOException, PackageManager.NameNotFoundException, NoSuchAlgorithmException {

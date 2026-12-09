@@ -1,4 +1,4 @@
-const releaseRepository = 'b0nafid3/hanzi-garden-android';
+const releaseRepository = 'b0nafid3/hanzi-garden-android-public';
 const releaseFeed = 'https://api.github.com/repos/'+releaseRepository+'/releases/latest';
 const updateInterval = 5*60*1000;
 const apkLimit = 100*1024*1024;
