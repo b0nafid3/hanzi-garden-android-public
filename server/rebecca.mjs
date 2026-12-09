@@ -45,6 +45,9 @@ export async function handler(request, response, fetchModel = fetch) {
     response.setHeader('Vary','Origin');
     response.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
     response.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
+    if (request.headers['access-control-request-private-network'] === 'true') {
+      response.setHeader('Access-Control-Allow-Private-Network','true');
+    }
   }
 
   if (url.pathname === '/api/rebecca') {
@@ -75,6 +78,9 @@ export async function handler(request, response, fetchModel = fetch) {
       });
       if (!upstream.ok) {
         console.error('Rebecca upstream status',upstream.status);
+        if (upstream.status === 429) {
+          return reply(response,429,{error:'OpenAI is limiting requests. Check the API project’s quota, billing, and rate limits.'});
+        }
         return reply(response,502,{error:'Rebecca’s model is unavailable. Check the server key, model access, and billing.'});
       }
       const result = await upstream.json();

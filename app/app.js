@@ -85,7 +85,7 @@ function unitRow(unit, current) {
 const screens = {};
 screens.learn = () => {
   const next = unitNext();
-  return `<section class="hero"><img src="garden.webp" alt=""><div class="hero-content"><p class="eyebrow">Mandarin course</p><h1>${esc(next.title)}</h1><p>${esc(chapters[next.chapter])} · Unit ${next.id+1} of ${course.length}</p>${button('Start lesson','start',next.id,'light')}</div></section>
+  return `<section class="hero"><img src="garden.webp" alt=""><div class="hero-content"><p class="eyebrow">Mandarin course</p><h1>${esc(next.title)}</h1><p>${esc(chapters[next.chapter])} · Unit ${next.id+1} of ${course.length}</p>${button('Open unit','nav-unit',next.id,'light')}</div></section>
   <div class="section-head"><div><h2>Learning path</h2><p class="muted">${course.length} units · ${chapters.length} chapters</p></div>${button('Placement quiz','placement')}</div>
   ${chapters.map((name, i) => `<details class="chapter" ${i === next.chapter ? 'open' : ''}><summary>${esc(name)} <span class="muted">· ${course.filter(u=>u.chapter===i && state.best[u.id]>=75).length}/${course.filter(u=>u.chapter===i).length} mastered</span></summary>${course.filter(u=>u.chapter===i).map(u=>unitRow(u,next.id)).join('')}</details>`).join('')}`;
 };
@@ -110,7 +110,7 @@ screens.tones = () => {
   const [char] = tones[toneIndex];
   return `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Tone lab</h1><section class="card"><h3>Which tone do you hear?</h3><div class="row">${spoken(char)}${spoken(char,true)}</div>${tones.map((t,i)=>button(t[2],'tone-check',i,'ghost choice')).join('')}${toneAnswer ? `<div class="feedback">${esc(toneAnswer)}</div>${button('Next tone','tone-next')}</div>` : ''}</section><section class="card"><h3>Hear all four</h3>${tones.map(([h,p,n])=>`<div class="word"><span><b lang="zh">${esc(zh(h))}</b> · ${esc(p)}<small>${esc(n)}</small></span>${spoken(h)}</div>`).join('')}</section>`;
 };
-screens.writing = () => `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Handwriting</h1><section class="card trace"><h3>Trace ${esc(zh(writing[writingIndex]))}</h3><p class="muted">Follow the numbered stroke order.</p><div id="writing" aria-label="Character tracing area"></div><p id="writing-status" role="status" class="muted"></p><div class="row">${button('Show strokes','trace-demo')}${button('Try again','trace-try')}${button('Next','trace-next')}</div></section>`;
+screens.writing = () => `${button('‹ Practice','nav','practice')}<h1 style="margin-top:16px">Handwriting</h1><section class="card trace"><h3>Trace ${esc(zh(writing[writingIndex]))}</h3><p class="muted">Follow the stroke prompts to trace the character.</p><div id="writing" aria-label="Character tracing area"></div><p id="writing-status" role="status" class="muted"></p><div class="row">${button('Show strokes','trace-demo')}${button('Try again','trace-try')}${button('Next','trace-next')}</div></section>`;
 function mountTrace() {
   const character = zh(writing[writingIndex]);
   if (typeof HanziWriter === 'undefined' || typeof strokeData === 'undefined' || !strokeData[character]) {
