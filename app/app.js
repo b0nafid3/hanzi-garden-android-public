@@ -94,7 +94,7 @@ function unitStop(unit, current, index) {
   const medal = state.medals[unit.id];
   const marker = [...unit.words[0].zh][0];
   const status = medal ? 'Legendary' : mastered ? 'Mastered' : active ? 'Up next' : 'Available';
-  return `<li class="path-stop ${active ? 'current' : ''} ${mastered ? 'mastered' : ''}" style="--stop-x:${routePositions[index]}%;--stop-order:${Math.min(index,5)}">
+  return `<li class="path-stop ${active ? 'current' : ''} ${mastered ? 'mastered' : ''}" style="--stop-x:${routePositions[index % routePositions.length]}%;--stop-order:${Math.min(index,5)}">
     <button class="unit" data-action="path-unit" data-value="${unit.id}" aria-haspopup="dialog" ${active ? 'aria-current="step"' : ''}>
       <span class="path-token" aria-hidden="true">${mastered ? icon(medal?'trophy':'check',true) : `<span lang="zh">${esc(zh(marker))}</span>`}</span>
       <span class="unit-label"><strong>${esc(unit.title)}</strong>
@@ -141,6 +141,18 @@ function mountPath() {
   if (typeof ResizeObserver === 'function') {
     routeObserver = new ResizeObserver(draw);
     routeObserver.observe(field);
+  }
+}
+
+function returnToPath(unit = unitNext()) {
+  go('learn',unit.chapter);
+  const stop = document.querySelector(`.path-stop .unit[data-value="${unit.id}"]`);
+  if (!stop) return;
+  stop.focus({preventScroll:true});
+  const footer = $('bottom').getBoundingClientRect().height;
+  if (stop.getBoundingClientRect().bottom > innerHeight - footer) {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    stop.scrollIntoView({block:'center',behavior:reduce?'auto':'smooth'});
   }
 }
 
@@ -523,16 +535,7 @@ const actions = {
   nav:value=>go(value),
   'nav-unit':value=>go('unit',value),
   'path-unit':previewUnit,
-  'resume-path':()=>{
-    go('learn');
-    const next = document.querySelector('.path-stop.current .unit');
-    if (!next) return;
-    next.focus({preventScroll:true});
-    if (next.getBoundingClientRect().bottom > innerHeight - 72) {
-      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      next.scrollIntoView({block:'center', behavior:reduce?'auto':'smooth'});
-    }
-  },
+  'resume-path':()=>returnToPath(),
   'close-path-preview':()=>$('path-preview')?.close(),
   'nav-story':value=>go('story',value),
   'nav-scenario':value=>go('scenario',value),
@@ -540,7 +543,7 @@ const actions = {
   placement:()=>start('placement'), review:()=>start('review'), listen:()=>start('listen'), speaking:()=>start('speaking'), match:()=>start('match'),
   speak:value=>speak(value,false), slow:value=>speak(value,true),
   'my-chapter':()=>go('learn'),
-  'back-to-map':()=>go('learn', selected.chapter),
+  'back-to-map':()=>returnToPath(selected),
   choose:value=>{
     if (feedback) return;
     pickedAnswer = Number(value);
@@ -628,7 +631,7 @@ window.gardenBack = () => {
     return true;
   }
   if (page==='learn') return false;
-  if (page==='unit') go('learn',selected.chapter);
+  if (page==='unit') returnToPath(selected);
   else if (page==='quiz') go(['lesson','placement'].includes(quiz.mode)?'learn':'practice');
   else go(activeNav[page] || 'learn');
   return true;
