@@ -551,9 +551,9 @@ body[data-page="quiz"] main { padding: 0; }
 .hanzi-line:has(.pinyin-line) { display: inline-grid; }
 .pinyin-line { margin-bottom: 2px; }
 .unit-goal { margin-top: 8px; color: var(--muted); }
-body[data-page="study"] :is(#rail,#top,#side,#bottom) { display: none; }
-body[data-page="study"] .shell { display: block; width: 100%; }
-body[data-page="study"] main { padding: 0; }
+body:is([data-page="study"],[data-page="pinyin"]) :is(#rail,#top,#side,#bottom) { display: none; }
+body:is([data-page="study"],[data-page="pinyin"]) .shell { display: block; width: 100%; }
+body:is([data-page="study"],[data-page="pinyin"]) main { padding: 0; }
 .study-lesson .quiz-body { margin-top: 0; }
 .study-model {
   display: grid;
@@ -576,6 +576,16 @@ body[data-page="study"] main { padding: 0; }
 .study-note p { margin-top: 4px; }
 .study-tip { margin-top: 5px; }
 .study-tip p { padding-bottom: 8px; }
+.pinyin-models { display: grid; gap: 8px; margin: 16px 0 8px; }
+.pinyin-model { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--blue-tint); }
+.pinyin-model > div { display: flex; align-items: center; gap: 12px; }
+.pinyin-model ruby { font-size: 1.55rem; font-weight: 700; }
+.pinyin-model rt { color: var(--blue-edge); font-size: .9rem; }
+.pinyin-model small { color: var(--ink); }
+.pinyin-answers { margin-top: 16px; }
+.pinyin-answers .answer { font-size: 1.15rem; }
+.pinyin-feedback { min-height: 1.5em; margin-top: 10px; }
+#pinyin-title ~ .btn { margin-top: 12px; }
 .listening-captioned { flex-wrap: wrap; justify-content: flex-start !important; row-gap: 8px; }
 .listening-text { width: 100%; font-size: clamp(1.35rem, 5.4vw, 1.85rem); }
 .listening-controls { display: flex; gap: 7px; }

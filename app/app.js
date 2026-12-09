@@ -12,6 +12,7 @@ if (!saved?.seen) {
 }
 let page = 'learn', quiz, selected, feedback, result, traceWriter, timer, toastTimer;
 let chapterIndex, pickedAnswer, routeObserver, study;
+let pinyinLesson;
 let draftAnswer = '';
 let storyIndex = 0, scenarioIndex = 0, scenarioAnswer = '', flashIndex = 0, revealed = false;
 let toneAnswer = '', toneIndex = 0, writingIndex = 0, conversation = [], busy = false, voiceMode = false, voiceTalking = false;
@@ -52,14 +53,24 @@ function resumeLesson(draft) {
     feedback = draft.feedback;
     pickedAnswer = draft.pickedAnswer;
     draftAnswer = draft.draftAnswer || '';
-    for (const q of quiz.questions) {
+    quiz.questions = quiz.questions.map((q,index)=>{
+      const unanswered = index>quiz.index || (index===quiz.index && !feedback);
+      if (unanswered && useWordChoices(q.type,q.word)) {
+        if (index===quiz.index) {
+          draftAnswer = '';
+          pickedAnswer = undefined;
+        }
+        return createQuestion(q.word,q.type,q.pool,q.situation);
+      }
       if (['match','use'].includes(q.type)) q.options = q.choices.map(word=>zh(word.zh));
-    }
+      return q;
+    });
     const current = quiz.questions[quiz.index];
     if (feedback && pickedAnswer !== undefined && ['match','use'].includes(current.type)) {
       feedback.value = current.options[pickedAnswer];
     }
     page = 'quiz';
+    checkpointLesson();
     window.scrollTo(0,0);
     render();
     $(feedback?'feedback-title':'question-title').focus({preventScroll:true});
@@ -87,7 +98,7 @@ const dailyReview = () => due().map(known).filter(hasStudied);
 const phraseNote = word => unitTeaching[course[Number(word.id.split(':')[0])]?.title]?.notes[Number(word.id.split(':')[1])];
 const grade = score => score >= 95 ? 'A+' : score >= 85 ? 'A' : score >= 75 ? 'B' : score >= 65 ? 'C' : 'Needs review';
 const navItems = [['learn','school','Learn'],['practice','timer','Practice'],['library','auto_stories','Library'],['rebecca','record_voice_over','Rebecca'],['progress','monitoring','Progress']];
-const activeNav = {unit:'learn',study:'learn',quiz:'learn',result:'learn',story:'library',scenario:'library',tones:'practice',writing:'practice',flash:'practice'};
+const activeNav = {unit:'learn',study:'learn',pinyin:'learn',quiz:'learn',result:'learn',story:'library',scenario:'library',tones:'practice',writing:'practice',flash:'practice'};
 function nav() {
   const brand = '<div class="brand"><span class="brandmark" aria-hidden="true">汉</span><span>Hanzi Garden</span></div>';
   const current = activeNav[page] || page;
@@ -216,6 +227,42 @@ function previewUnit(value) {
   else go('unit',value);
 }
 const screens = {};
+const needsPinyinIntro = () => !state.pinyinIntroDone && !state.placement && !Object.values(state.best).some(score=>score>=75);
+function openPinyinIntro(value = '') {
+  const fromPractice = value==='practice';
+  pinyinLesson = {
+    index:state.pinyinIntroDone ? 0 : state.pinyinIntroStep ?? 0,
+    correct:false,
+    fromPractice,
+    unitId:value==='' || fromPractice ? null : Number(value),
+  };
+  go('pinyin');
+  $('pinyin-title').focus({preventScroll:true});
+}
+function leavePinyinIntro() {
+  if (pinyinLesson.unitId!==null) go('unit',pinyinLesson.unitId);
+  else go(pinyinLesson.fromPractice?'practice':'learn');
+}
+screens.pinyin = () => {
+  const {index,correct} = pinyinLesson;
+  const step = pinyinIntro[index];
+  const last = index===pinyinIntro.length-1;
+  const model = ([word,reading,label]) => `<div class="pinyin-model"><div><ruby lang="zh">${esc(zh(word))}<rt lang="zh-Latn">${esc(reading)}</rt></ruby><small>${esc(label)}</small></div>${iconButton('Play '+reading,'volume_up','speak',word,'audio-btn')}</div>`;
+  return `<section class="quiz study-lesson">
+    <header class="quiz-header">${iconButton('Exit pinyin lesson','close','pinyin-exit','','plain')}${progress((index+1)/pinyinIntro.length*100)}
+      <span class="question-count">${index+1}<span> / </span>${pinyinIntro.length}</span></header>
+    <div class="quiz-body"><p class="eyebrow">Pinyin basics</p><h1 id="pinyin-title" tabindex="-1">${esc(step.title)}</h1>
+      ${step.note ? `<p class="unit-goal">${esc(step.note)}</p>` : ''}
+      ${step.examples ? `<div class="pinyin-models">${step.examples.map(model).join('')}${step.phrase ? model(step.phrase) : ''}</div>` : ''}
+      ${step.sample ? button('Play audio','speak',step.sample,'ghost') : ''}
+      ${step.tip ? `<details class="study-tip"><summary>${step.sample ? 'Show pitch hint' : 'Why does the tone change?'}</summary><p>${esc(step.tip)}</p></details>` : ''}
+      ${step.choices ? `<div class="answer-list pinyin-answers" role="group" aria-label="Pinyin choices">${step.choices.map((choice,i)=>
+        `<button type="button" class="answer ${correct && i===step.answer?'right':''}" data-action="pinyin-choose" data-value="${i}" ${correct?'disabled':''}><span lang="zh-Latn">${esc(choice)}</span></button>`).join('')}</div>
+        <p id="pinyin-feedback" class="pinyin-feedback" role="status">${correct ? esc(step.explanation) : ''}</p>` : ''}
+    </div><div class="quiz-dock"><div class="dock-inner">
+      <button type="button" class="btn primary" id="pinyin-next" data-action="pinyin-next" ${step.choices && !correct?'disabled':''}>${last ? 'Finish pinyin basics' : 'Continue'}</button>
+    </div></div></section>`;
+};
 screens.learn = () => {
   const next = unitNext();
   const chapter = chapterIndex ?? next.chapter;
@@ -225,9 +272,10 @@ screens.learn = () => {
   const isCurrentChapter = chapter === next.chapter && !allMastered;
   const pending = recentDraft();
   const dueCount = dailyReview().length;
-  const chapterAction = allMastered ? button('Review phrases','nav','practice','light lead-btn') : isCurrentChapter ? button('Open unit','nav-unit',next.id,'light lead-btn') : button('Return to current unit','my-chapter','','light lead-btn');
+  const showPinyin = needsPinyinIntro() && chapter===0;
+  const chapterAction = showPinyin ? button(state.pinyinIntroStep?'Resume pinyin':'Start pinyin','pinyin-intro','','light lead-btn') : allMastered ? button('Review phrases','nav','practice','light lead-btn') : isCurrentChapter ? button('Open unit','nav-unit',next.id,'light lead-btn') : button('Return to current unit','my-chapter','','light lead-btn');
   return `<section class="chapter-hero">
-    <div class="chapter-copy"><p class="eyebrow">Chapter ${chapter+1} of ${chapters.length}</p><h1>${esc(chapters[chapter])}</h1><p>${isCurrentChapter ? 'Up next · '+esc(next.title) : mastered+' of '+units.length+' units mastered'}</p></div>
+    <div class="chapter-copy"><p class="eyebrow">Chapter ${chapter+1} of ${chapters.length}</p><h1>${esc(chapters[chapter])}</h1><p>${showPinyin ? 'Up next · Pinyin basics' : isCurrentChapter ? 'Up next · '+esc(next.title) : mastered+' of '+units.length+' units mastered'}</p></div>
     ${chapterAction}
   </section>
   ${pending ? `<section class="resume-lesson" aria-label="Lesson in progress"><span class="resume-icon">${icon('play_arrow',true)}</span>
@@ -267,7 +315,6 @@ screens.study = () => {
       <div class="study-model"><div class="study-character">${annotated(word)}</div><strong>${esc(word.en[0])}</strong>
         <div class="study-audio">${button('Play phrase','speak',word.zh,'primary')}${button('Play slowly','slow',word.zh,'ghost')}</div></div>
       <section class="study-note"><h2>How it works</h2><p>${esc(zh(guide.notes[index]))}</p></section>
-      ${unit.id===0 && index===0 ? '<details class="study-tip"><summary>New to pinyin?</summary><p>Pinyin spells out the sounds above the characters. The accent shows the tone. For example, ā is high and steady, á rises, ǎ dips in isolation, and à falls.</p></details>' : ''}
       ${finalPhrase ? `<details class="study-tip"><summary>Pattern to notice</summary><p>${esc(zh(unit.grammar))}</p></details>` : ''}
     </div><div class="quiz-dock"><div class="dock-inner study-actions">${index ? iconButton('Previous phrase','arrow_back','study-previous','','ghost') : ''}${button(label,'study-next','','primary')}</div></div>
   </section>`;
@@ -282,7 +329,7 @@ screens.practice = () => {
     pending ? course[pending.unitId].title : 'Finish a lesson to see which phrases need more review.';
   return `<header class="subpage-title"><h1>Practice</h1></header><section class="practice-lead"><div><h2>${missed.length?'Review your mistakes':dueCount?'Daily review':pending?'Continue your lesson':'Your next lesson'}</h2><p>${esc(recommendation)}</p>${missed.length ? button('Review mistakes','review','','primary') : dueCount ? button('Study due phrases','daily-review','','primary') : pending ? button('Resume lesson','start',pending.unitId,'primary') : button('Open unit','nav-unit',unitNext().id,'primary')}</div>${avatar(2)}</section>
   <section class="study-section"><h2>Review</h2><div class="tile-list">${tile('refresh','Daily review',dueCount+' phrases due','daily-review','','mint')}${tile('refresh','Mistakes',missed.length+' to revisit','review')}${tile('bookmark','Flashcards & Anki',due().length+' cards due','nav','flash','gold')}${tile('timer','Timed drill','90-second recall','timed',unitNext().id,'gold')}</div></section>
-  <section class="study-section"><h2>Skills</h2><div class="tile-list">${tile('headphones','Listening with captions','Hear and read phrases you’ve studied','listen','','mint')}
+  <section class="study-section"><h2>Skills</h2><div class="tile-list">${tile('spellcheck','Pinyin basics','Read syllables and hear the tones','pinyin-intro','practice','blue')}${tile('headphones','Listening with captions','Hear and read phrases you’ve studied','listen','','mint')}
   ${tile('volume_up','Audio-only listening','Try phrases you’ve matched in guided listening','audio','','blue')}${tile('mic','Speaking','Check what your device hears','speaking','','mint')}${tile('graphic_eq','Tone lab','Distinguish the four tones','nav','tones','mint')}${tile('stylus','Handwriting','Practice stroke order','nav','writing','peach')}${tile('menu_book','Word match','Pair Mandarin and English','match','','peach')}</div></section>`;
 };
 screens.library = () => `<header class="subpage-title"><h1>Library</h1></header><section class="study-section"><h2>Short stories</h2><div class="tile-list story-list">${stories.map((s,i)=>tile('auto_stories',s[0],s[1],'nav-story',i,i%2?'gold':'blue')).join('')}</div></section><section class="study-section"><h2>Immersive dialogues</h2><div class="tile-list">${scenarios.map((s,i)=>tile('record_voice_over',s[0],'Listen, then respond','nav-scenario',i,'mint')).join('')}</div></section><section class="card"><h3>Culture notes</h3><p>In mainland China a <span lang="zh">${zh('斤')}</span> is 500 grams. At a market, <span lang="zh">${zh('多少钱一斤')}</span> asks the price per jin.</p><p>Before a meal, <span lang="zh">${zh('慢慢吃')}</span> is a friendly wish to enjoy the food and take your time.</p></section>`;
@@ -366,6 +413,7 @@ function questionOptions(word, type, pool) {
   return shuffle([...choices.values()]);
 }
 function createQuestion(word, type, pool, situation) {
+  if (useWordChoices(type,word)) type = 'match';
   if (type==='build') {
     const characters = [...word.zh];
     const groups = readingGroups[word.id];
@@ -391,6 +439,7 @@ function createQuestion(word, type, pool, situation) {
 function start(mode, unitId, taught = false) {
   const unit = course[unitId] || unitNext();
   if (!taught && mode==='lesson' && state.drafts[unit.id]) { resumeLesson(state.drafts[unit.id]); return; }
+  if (!taught && mode==='lesson' && unit.chapter===0 && needsPinyinIntro()) { openPinyinIntro(String(unit.id)); return; }
   if (!taught && (mode==='lesson' || (['legend','timed'].includes(mode) && unit.words.some(word=>!hasStudied(word))))) {
     teach(unit,mode);
     return;
@@ -427,7 +476,7 @@ function start(mode, unitId, taught = false) {
     listen:['listen'],audio:['listen'],speaking:['speak'],match:['match'],timed:['recall','listen','read'],
     legend:['recall','speak','translate'],daily:['read','listen','recall'],review:['read','listen','recall'],placement:['translate'],
     lesson:unit.chapter===0
-      ? ['listen','listen','listen','build','read','recall']
+      ? ['listen','listen','listen','build','read','match']
       : ['listen','listen','listen','build','recall','read'],
   };
   const types = modes[mode];
@@ -506,7 +555,8 @@ screens.quiz = () => {
   else if (!feedback) {
     const recall = q.type==='recall';
     input = `<form id="quiz-form"><label class="sr-only" for="quiz-input">Your answer</label><input id="quiz-input" class="entry answer-input" name="answer" placeholder="${recall?'Hanzi or pinyin':'Type your answer'}" required autocomplete="off" value="${esc(draftAnswer)}" ${recall?'data-pinyin-input autocapitalize="none"':''}></form>
-      ${recall ? pinyinKeyboard() : ''}${recall && quiz.mode!=='legend' ? button('Use word choices','word-choices','','plain small') : ''}`;
+      ${recall ? `<details class="study-tip"><summary>How to type pinyin</summary><p>For <span lang="zh">你好</span>, you can submit <b lang="zh-Latn">ni hao</b>, <b lang="zh-Latn">ni3 hao3</b>, or <b lang="zh-Latn">nǐ hǎo</b>. To add a mark, open the pinyin keyboard, type a syllable, and tap its tone key.</p></details>${pinyinKeyboard()}` : ''}
+      ${recall && quiz.mode!=='legend' ? button('Use word choices','word-choices','','plain small') : ''}`;
   }
   else if (!feedback.skipped) input = `<p class="submitted-answer">${icon(feedback.correct?'check':'close')}<span>${esc(feedback.value)}</span></p>`;
   let dock;
@@ -800,6 +850,45 @@ const actions = {
     control.setAttribute('aria-expanded',quiz.showCaption);
   },
   'pinyin-toggle':togglePinyin,
+  'pinyin-intro':openPinyinIntro,
+  'pinyin-exit':leavePinyinIntro,
+  'pinyin-choose':(value,control)=>{
+    if (pinyinLesson.correct) return;
+    const step = pinyinIntro[pinyinLesson.index];
+    pinyinLesson.correct = Number(value)===step.answer;
+    playCue(pinyinLesson.correct?'correct':'retry');
+    if (!pinyinLesson.correct) {
+      $('pinyin-feedback').textContent = 'Try another answer. '+(step.tip || 'Look at the tone mark.');
+      return;
+    }
+    control.classList.add('right');
+    document.querySelectorAll('.pinyin-answers button').forEach(choice=>choice.disabled=true);
+    $('pinyin-feedback').textContent = step.explanation;
+    $('pinyin-next').disabled = false;
+    $('pinyin-next').focus({preventScroll:true});
+  },
+  'pinyin-next':()=>{
+    const {index,correct,unitId,fromPractice} = pinyinLesson;
+    if (pinyinIntro[index].choices && !correct) return;
+    if (index===pinyinIntro.length-1) {
+      state.pinyinIntroDone = true;
+      delete state.pinyinIntroStep;
+      save();
+      if (unitId!==null) start('lesson',unitId);
+      else if (fromPractice) go('practice');
+      else go('unit',0);
+      return;
+    }
+    pinyinLesson.index++;
+    pinyinLesson.correct = false;
+    if (!state.pinyinIntroDone) {
+      state.pinyinIntroStep = pinyinLesson.index;
+      save();
+    }
+    window.scrollTo(0,0);
+    render();
+    $('pinyin-title').focus({preventScroll:true});
+  },
   'pinyin-key':editPinyin,
   'pinyin-candidate':editPinyin,
   'word-choices':()=>{
@@ -935,6 +1024,7 @@ window.gardenBack = () => {
   if (page==='learn') return false;
   if (page==='unit') returnToPath(selected);
   else if (page==='study') go('unit',study.unit.id);
+  else if (page==='pinyin') leavePinyinIntro();
   else if (page==='quiz') go(['lesson','placement','legend','timed'].includes(quiz.mode)?'learn':'practice');
   else go(activeNav[page] || 'learn');
   return true;

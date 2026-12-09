@@ -55,7 +55,7 @@ The redesign draws on [Nielsen Norman Group’s research into generic AI prototy
 
 Each unit opens with three taught phrases, with audio at two speeds, meaning, and an explanation of the words or pattern. The first practice pass shows Mandarin captions and pinyin. Audio-only listening is a separate practice mode for phrases already matched in guided listening, with a caption reveal when needed.
 
-Pinyin is shown above the matching Hanzi in course phrases and can be turned off under **Progress → Study preferences**. Mandarin recall, dialogues, and Rebecca chat include an on-screen pinyin keyboard with tone keys and course-based character suggestions. Recall accepts unmarked, tone-marked, or tone-number pinyin.
+New learners start with **Pinyin basics**, a short audio lesson on syllables and tones with tap-to-answer practice. Find it again under **Practice → Skills**. Pinyin is shown above the matching Hanzi in course phrases and can be turned off under **Progress → Study preferences**. Chapter 1 uses word choices and sentence tiles for Mandarin answers. Typed Mandarin recall starts in Chapter 2 and includes instructions for plain letters, tone numbers, and accent marks. Mandarin recall, dialogues, and Rebecca chat include an on-screen pinyin keyboard with tone keys and course-based character suggestions.
 
 Run `node --test tests/course.test.mjs` to check the teaching and pronunciation data for every unit.
 

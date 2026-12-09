@@ -84,3 +84,9 @@ const course = courseText.trim().split('\n').map((row, index) => {
   }) };
 });
 const allWords = course.flatMap(unit => unit.words);
+
+function useWordChoices(type, word) {
+  // Story flashcards lack a course unit and should not require Mandarin typing.
+  const chapter = course[Number(word.id.split(':')[0])]?.chapter ?? 0;
+  return type === 'recall' && chapter === 0;
+}

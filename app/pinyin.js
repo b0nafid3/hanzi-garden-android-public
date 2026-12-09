@@ -7,6 +7,48 @@ function acceptsPinyin(value, word) {
     pinyinKey(value) === pinyinKey(word.py);
 }
 
+const pinyinIntro = [
+  {
+    title:'Read a pinyin syllable',
+    note:'Pinyin uses letters to show how Mandarin sounds. In nǐ, n is the starting sound (the initial), i is the rest (the final), and the mark on ǐ shows the tone. Say them together as one syllable.',
+    examples:[['你','nǐ','n + i · you'],['好','hǎo','h + ao · good']],
+    tip:'Read ao together as one glide, from “ah” toward “oo”. In nǐ hǎo, the first syllable sounds rising because two third tones come together.',
+    phrase:['你好','nǐ hǎo','Hello'],
+  },
+  {
+    title:'Keep it high or go up',
+    note:'Listen to these words. The letters ma stay the same. Changing the pitch changes the word.',
+    examples:[['妈','mā','1 · High and steady'],['麻','má','2 · Rising']],
+  },
+  {
+    title:'Go low, fall, or keep it light',
+    note:'Tone 3 sits low and may dip then rise when said by itself. Tone 4 falls sharply. A neutral syllable is short and light, with no tone mark.',
+    examples:[['马','mǎ','3 · Low or dipping'],['骂','mà','4 · Falling'],['吗','ma','Neutral · Question particle']],
+    phrase:['你好吗','nǐ hǎo ma','How are you?'],
+  },
+  {
+    title:'Find the rising tone',
+    choices:['mā','má','mǎ','mà'],
+    answer:1,
+    explanation:'The rising mark in má goes up from left to right.',
+  },
+  {
+    title:'Listen and choose the pinyin',
+    sample:'骂',
+    tip:'The pitch starts high and falls quickly.',
+    choices:['mā','má','mǎ','mà'],
+    answer:3,
+    explanation:'You heard mà. The downward mark shows a falling pitch.',
+  },
+  {
+    title:'Find the neutral syllable',
+    note:'Which spelling goes with the short, light question particle 吗?',
+    choices:['mā','mǎ','ma','mà'],
+    answer:2,
+    explanation:'The neutral tone is written ma, with no accent.',
+  },
+];
+
 function annotated(word) {
   const characters = [...(word.display || zh(word.zh))];
   if (!state.pinyin || !word.py) return `<span lang="zh">${esc(characters.join(''))}</span>`;

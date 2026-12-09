@@ -44,7 +44,7 @@ document.addEventListener('click',event=>{
   const control = event.target.closest?.('button, summary, input[type="checkbox"], [role="button"]');
   if (!control || control.matches(':disabled, [aria-disabled="true"]') || control.id==='sounds') return;
   const action = control.dataset.action;
-  const ownCue = action==='continue-result' || action==='check-choice' || action==='check-built' ||
+  const ownCue = action==='continue-result' || action==='check-choice' || action==='check-built' || action==='pinyin-choose' ||
     (control.type==='submit' && control.form?.id==='quiz-form' && !control.form.querySelector('input:invalid'));
   if (!ownCue) playCue('tap');
 });

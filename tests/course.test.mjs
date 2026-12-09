@@ -5,8 +5,8 @@ import { runInNewContext } from 'node:vm';
 
 const sources = ['course.js','readings.js','teaching.js','use-it.js','pinyin.js'].map(file=>
   readFileSync(new URL('../app/'+file,import.meta.url),'utf8')).join('\n');
-const {course,unitTeaching,readingGroups,unitSituations,acceptsPinyin} = runInNewContext(
-  sources+'\n({course,unitTeaching,readingGroups,unitSituations,acceptsPinyin})', {document:{addEventListener(){}}}
+const {course,unitTeaching,readingGroups,unitSituations,acceptsPinyin,useWordChoices} = runInNewContext(
+  sources+'\n({course,unitTeaching,readingGroups,unitSituations,acceptsPinyin,useWordChoices})', {document:{addEventListener(){}}}
 );
 
 test('every course unit teaches all its phrases and maps every pinyin group', () => {
@@ -46,4 +46,14 @@ test('all situations use a taught reply and preserve aligned prompt captions', (
     assert.equal(situation.prompt.groups.reduce((a,b)=>a+b,0),[...situation.prompt.zh].length,unit.title);
     assert.ok(unit.words.some(word=>readingGroups[word.id].length>1),unit.title);
   }
+});
+
+test('Mandarin recall starts with word choices and adds typing after chapter one', () => {
+  for (const unit of course) {
+    for (const word of unit.words) {
+      assert.equal(useWordChoices('recall',word),unit.chapter===0,word.id);
+      assert.equal(useWordChoices('build',word),false,word.id);
+    }
+  }
+  assert.ok(useWordChoices('recall',{id:'story-0-0'}));
 });
